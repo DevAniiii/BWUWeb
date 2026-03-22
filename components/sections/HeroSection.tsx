@@ -16,26 +16,26 @@ export default function HeroSection() {
   const [displayed, setDisplayed] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const timeoutRef = useRef<NodeJS.Timeout>();
+  const timeoutRef = useRef<number | undefined>(undefined);
 
- 
+  // mount animation
   useEffect(() => {
     const t = setTimeout(() => setMounted(true), 100);
     return () => clearTimeout(t);
   }, []);
 
- 
+  // typewriter
   useEffect(() => {
     const word = TYPED_WORDS[wordIndex];
     if (!deleting && displayed.length < word.length) {
-      timeoutRef.current = setTimeout(
+      timeoutRef.current = window.setTimeout(
         () => setDisplayed(word.slice(0, displayed.length + 1)),
         90
       );
     } else if (!deleting && displayed.length === word.length) {
-      timeoutRef.current = setTimeout(() => setDeleting(true), 1800);
+      timeoutRef.current = window.setTimeout(() => setDeleting(true), 1800);
     } else if (deleting && displayed.length > 0) {
-      timeoutRef.current = setTimeout(
+      timeoutRef.current = window.setTimeout(
         () => setDisplayed(displayed.slice(0, -1)),
         45
       );
@@ -43,12 +43,12 @@ export default function HeroSection() {
       setDeleting(false);
       setWordIndex((i) => (i + 1) % TYPED_WORDS.length);
     }
-    return () => clearTimeout(timeoutRef.current);
+    return () => window.clearTimeout(timeoutRef.current);
   }, [displayed, deleting, wordIndex]);
 
   return (
     <section className="relative min-h-screen flex items-center justify-center overflow-hidden bg-[#020812]">
-
+      {/* grid overlay */}
       <div
         className="absolute inset-0 opacity-[0.035]"
         style={{
@@ -59,6 +59,7 @@ export default function HeroSection() {
         }}
       />
 
+      {/* radial glow center */}
       <div
         className="absolute inset-0"
         style={{
@@ -68,8 +69,10 @@ export default function HeroSection() {
         }}
       />
 
+      {/* particles */}
       <ParticleField />
 
+      {/* scanline effect */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
@@ -79,11 +82,12 @@ export default function HeroSection() {
         }}
       />
 
+      {/* content */}
       <div
         className="relative text-center px-6 max-w-5xl mx-auto"
         style={{ zIndex: 3 }}
       >
-
+        {/* top badge */}
         <div
           className={`inline-flex items-center gap-2 mb-8 px-4 py-2 rounded-full border border-cyan-500/30 bg-cyan-500/5 text-cyan-400 text-xs font-mono tracking-widest uppercase transition-all duration-700 ${
             mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
@@ -93,6 +97,7 @@ export default function HeroSection() {
           Est. 2000 · Barasat, West Bengal
         </div>
 
+        {/* main heading */}
         <h1
           className={`font-display text-5xl md:text-7xl lg:text-8xl font-bold leading-none tracking-tight mb-6 transition-all duration-700 delay-150 ${
             mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"
@@ -119,6 +124,7 @@ export default function HeroSection() {
           </span>
         </h1>
 
+        {/* typewriter line */}
         <div
           className={`flex items-center justify-center gap-3 mb-8 transition-all duration-700 delay-300 ${
             mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"
@@ -139,6 +145,7 @@ export default function HeroSection() {
           </span>
         </div>
 
+        {/* description */}
         <p
           className={`text-slate-400 text-base md:text-lg max-w-2xl mx-auto mb-12 leading-relaxed transition-all duration-700 delay-500 ${
             mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"
@@ -150,6 +157,7 @@ export default function HeroSection() {
           and innovators.
         </p>
 
+        {/* CTA buttons */}
         <div
           className={`flex flex-col sm:flex-row items-center justify-center gap-4 mb-16 transition-all duration-700 delay-700 ${
             mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"
@@ -185,6 +193,7 @@ export default function HeroSection() {
           </Link>
         </div>
 
+        {/* stats row */}
         <div
           className={`grid grid-cols-2 md:grid-cols-4 gap-px border border-slate-800/60 rounded-xl overflow-hidden transition-all duration-700 delay-[900ms] ${
             mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"
@@ -217,6 +226,7 @@ export default function HeroSection() {
         </div>
       </div>
 
+      {/* bottom fade */}
       <div
         className="absolute bottom-0 left-0 right-0 h-32 pointer-events-none"
         style={{
@@ -226,6 +236,7 @@ export default function HeroSection() {
         }}
       />
 
+      {/* scroll indicator */}
       <div
         className="absolute bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2"
         style={{ zIndex: 5 }}

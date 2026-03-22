@@ -2,7 +2,7 @@ import mongoose, { Schema, Document, Model } from "mongoose";
 import bcrypt from "bcryptjs";
 
 export interface IUser extends Document {
-  studentCode: string;      
+  studentCode: string;
   name: string;
   email?: string;
   password: string;
@@ -21,10 +21,6 @@ const UserSchema = new Schema<IUser>(
       unique: true,
       uppercase: true,
       trim: true,
-      match: [
-        /^BWU\/[A-Z]+\/\d{2}\/\d{3,4}$/,
-        "Invalid student code format. Use BWU/DEPT/YY/XXX",
-      ],
     },
     name: {
       type: String,
@@ -35,7 +31,6 @@ const UserSchema = new Schema<IUser>(
       type: String,
       lowercase: true,
       trim: true,
-      sparse: true,
     },
     password: {
       type: String,
@@ -56,13 +51,7 @@ const UserSchema = new Schema<IUser>(
   { timestamps: true }
 );
 
-UserSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) return next();
-  const salt = await bcrypt.genSalt(12);
-  this.password = await bcrypt.hash(this.password, salt);
-  next();
-});
-
+// compare password method
 UserSchema.methods.comparePassword = async function (
   candidate: string
 ): Promise<boolean> {
