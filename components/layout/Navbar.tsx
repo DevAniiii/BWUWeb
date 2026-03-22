@@ -56,7 +56,7 @@ export default function Navbar() {
   const [scrolled, setScrolled]           = useState(false);
   const [mobileOpen, setMobileOpen]       = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
-  const dropdownTimeout                   = useRef<NodeJS.Timeout>();
+  const dropdownTimeout                   = useRef<ReturnType<typeof setTimeout>>(null);
   const navRef                            = useRef<HTMLElement>(null);
 
   useEffect(() => {

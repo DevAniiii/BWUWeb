@@ -6,12 +6,12 @@ export default withAuth(
     const { pathname } = req.nextUrl;
     const token = req.nextauth.token;
 
-   
+    // admin trying to access student-only routes — redirect to admin dashboard
     if (pathname.startsWith("/dashboard") && token?.role === "admin") {
       return NextResponse.redirect(new URL("/admin/dashboard", req.url));
     }
 
-   
+    // student trying to access admin routes — redirect to student dashboard
     if (pathname.startsWith("/admin") && token?.role !== "admin") {
       return NextResponse.redirect(new URL("/dashboard", req.url));
     }
@@ -20,7 +20,7 @@ export default withAuth(
   },
   {
     callbacks: {
-     
+      // return true = allow, false = redirect to signIn page
       authorized: ({ token }) => !!token,
     },
     pages: {
