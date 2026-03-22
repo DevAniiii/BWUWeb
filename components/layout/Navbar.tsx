@@ -56,7 +56,7 @@ export default function Navbar() {
   const [scrolled, setScrolled]           = useState(false);
   const [mobileOpen, setMobileOpen]       = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
-  const dropdownTimeout                   = useRef<ReturnType<typeof setTimeout>>(null);
+  const dropdownTimeout = useRef<number | undefined>(undefined);
   const navRef                            = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -124,7 +124,7 @@ export default function Navbar() {
                 link.children ? (
                   <div key={link.label} className="relative"
                     onMouseEnter={() => { clearTimeout(dropdownTimeout.current); setActiveDropdown(link.label); }}
-                    onMouseLeave={() => { dropdownTimeout.current = setTimeout(() => setActiveDropdown(null), 120); }}
+                    onMouseLeave={() => { dropdownTimeout.current = window.setTimeout(() => setActiveDropdown(null), 120); }}
                   >
                     <button
                       className={`flex items-center gap-1 px-3 py-2 rounded-lg text-sm transition-all duration-200 ${activeDropdown === link.label ? "text-cyan-400 bg-cyan-500/8" : "text-slate-400 hover:text-slate-200 hover:bg-white/5"}`}
