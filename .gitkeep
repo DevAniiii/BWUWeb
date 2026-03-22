@@ -1,0 +1,4 @@
+New-Item -ItemType File -Path "public/.gitkeep" -Force
+New-Item -ItemType File -Path "types/.gitkeep" -Force
+New-Item -ItemType File -Path "constants/.gitkeep" -Force
+New-Item -ItemType File -Path "components/admin/.gitkeep" -Force

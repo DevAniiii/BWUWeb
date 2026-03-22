@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Brainware University — Project File Structure</title>
+<style>
+  :root {
+    --bg: #0f0f11;
+    --bg2: #16161a;
+    --bg3: #1e1e24;
+    --border: rgba(255,255,255,0.07);
+    --text: #e8e6e0;
+    --muted: #6b6a65;
+    --hint: #3d3d42;
+    --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    --font-sans: 'Inter', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    min-height: 100vh;
+    padding: 40px 24px 60px;
+  }
+  .page { max-width: 780px; margin: 0 auto; }
+  .header { margin-bottom: 32px; }
+  .header-top { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .logo-dot { width: 10px; height: 10px; border-radius: 50%; background: #4DB33D; box-shadow: 0 0 12px #4DB33D88; }
+  .title { font-family: var(--font-sans); font-size: 22px; font-weight: 600; color: var(--text); letter-spacing: -0.3px; }
+  .subtitle { font-family: var(--font-sans); font-size: 13px; color: var(--muted); margin-left: 22px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 28px; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 20px; font-size: 11px; font-family: var(--font-sans); font-weight: 500; border: 1px solid transparent; }
+  .pill-fe  { background: #1a183a; color: #AFA9EC; border-color: #3C3489; }
+  .pill-be  { background: #0a2018; color: #5DCAA5; border-color: #0F6E56; }
+  .pill-db  { background: #0d1f0d; color: #4DB33D; border-color: #2a6b28; }
+  .pill-cfg { background: #1a1a1a; color: #B4B2A9; border-color: #444441; }
+  .pill-ui  { background: #261020; color: #ED93B1; border-color: #72243E; }
+  .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .tree-card { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .tree-header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: var(--bg3); border-bottom: 1px solid var(--border); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .dot-r { background: #E24B4A; } .dot-y { background: #EF9F27; } .dot-g { background: #639922; }
+  .tree-title { font-family: var(--font-sans); font-size: 12px; color: var(--muted); margin-left: 4px; }
+  .tree-body { padding: 16px 8px 20px; }
+  .sec { font-size: 10px; font-family: var(--font-sans); font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--hint); padding: 10px 10px 3px; }
+  .item { display: flex; align-items: center; gap: 7px; padding: 3px 10px; border-radius: 5px; transition: background 0.12s; cursor: default; }
+  .item:hover { background: var(--bg3); }
+  .item .name { color: var(--text); }
+  .item .cmt  { color: var(--muted); font-size: 11px; margin-left: 4px; }
+  .item .badge { font-size: 10px; font-family: var(--font-sans); font-weight: 500; padding: 1px 7px; border-radius: 10px; margin-left: 6px; }
+  .b-fe  { background: #1a183a; color: #AFA9EC; }
+  .b-be  { background: #0a2018; color: #5DCAA5; }
+  .b-db  { background: #0d1f0d; color: #4DB33D; }
+  .b-cfg { background: #1a1a1a; color: #888780; }
+  .b-ui  { background: #261020; color: #ED93B1; }
+  .i1 { padding-left: 18px; }
+  .i2 { padding-left: 36px; }
+  .i3 { padding-left: 54px; }
+  .ico { width: 14px; height: 14px; flex-shrink: 0; }
+  hr.div { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
+  .note { margin-top: 10px; padding: 10px 14px; background: #1a183a; border-left: 3px solid #534AB7; border-radius: 0 6px 6px 0; font-family: var(--font-sans); font-size: 12px; color: #AFA9EC; line-height: 1.9; }
+  /* mongo green accent */
+  .mongo-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-family: var(--font-sans); font-weight: 600; color: #4DB33D; background: #0d1f0d; border: 1px solid #2a6b28; border-radius: 4px; padding: 1px 6px; margin-left: 6px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="header">
+    <div class="header-top">
+      <div class="logo-dot"></div>
+      <span class="title">Brainware University — File Structure</span>
+    </div>
+    <div class="subtitle">Next.js · TypeScript · MongoDB · Mongoose · Tailwind · NextAuth</div>
+  </div>
+
+  <div class="legend">
+    <span class="pill pill-fe"><span class="pill-dot"></span>Frontend</span>
+    <span class="pill pill-be"><span class="pill-dot"></span>Backend</span>
+    <span class="pill pill-db"><span class="pill-dot"></span>MongoDB</span>
+    <span class="pill pill-ui"><span class="pill-dot"></span>UI / Components</span>
+    <span class="pill pill-cfg"><span class="pill-dot"></span>Config</span>
+  </div>
+
+  <div class="tree-card">
+    <div class="tree-header">
+      <div class="dot dot-r"></div><div class="dot dot-y"></div><div class="dot dot-g"></div>
+      <span class="tree-title">brainware-university/</span>
+    </div>
+    <div class="tree-body">
+
+      
+      <div class="item">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#EF9F27" opacity=".8"/><rect x="1" y="3" width="6" height="3" rx="1" fill="#BA7517"/></svg>
+        <span class="name">brainware-university/</span>
+      </div>
+
+      
+      <div class="sec i1">App Router</div>
+      <div class="item i1">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#7F77DD" opacity=".7"/><rect x="1" y="3" width="6" height="3" rx="1" fill="#534AB7"/></svg>
+        <span class="name">app/</span><span class="badge b-fe">frontend</span>
+      </div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#AFA9EC" opacity=".6"/></svg><span class="name">layout.tsx</span><span class="cmt">— root layout, fonts, providers</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#AFA9EC" opacity=".6"/></svg><span class="name">page.tsx</span><span class="cmt">— homepage</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#AFA9EC" opacity=".6"/></svg><span class="name">globals.css</span><span class="cmt">— tailwind base + custom vars</span></div>
+
+      
+      <div class="item i2">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#7F77DD" opacity=".5"/><rect x="1" y="3" width="6" height="3" rx="1" fill="#534AB7"/></svg>
+        <span class="name">(public)/</span><span class="cmt">— route group (no auth)</span>
+      </div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#AFA9EC" opacity=".5"/></svg><span class="name">about/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#AFA9EC" opacity=".5"/></svg><span class="name">courses/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#AFA9EC" opacity=".5"/></svg><span class="name">courses/[slug]/page.tsx</span><span class="cmt">— dynamic course detail</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#AFA9EC" opacity=".5"/></svg><span class="name">faculty/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#AFA9EC" opacity=".5"/></svg><span class="name">admissions/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#AFA9EC" opacity=".5"/></svg><span class="name">events/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#AFA9EC" opacity=".5"/></svg><span class="name">contact/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#AFA9EC" opacity=".5"/></svg><span class="name">notices/page.tsx</span><span class="cmt">— notice board</span></div>
+
+      
+      <div class="item i2">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#1D9E75" opacity=".6"/><rect x="1" y="3" width="6" height="3" rx="1" fill="#0F6E56"/></svg>
+        <span class="name">(auth)/</span><span class="cmt">— login / register pages</span>
+      </div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#9FE1CB" opacity=".7"/></svg><span class="name">login/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#9FE1CB" opacity=".7"/></svg><span class="name">register/page.tsx</span></div>
+
+      
+      <div class="item i2">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#D85A30" opacity=".6"/><rect x="1" y="3" width="6" height="3" rx="1" fill="#993C1D"/></svg>
+        <span class="name">(student)/</span><span class="cmt">— protected student routes</span>
+      </div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#F0997B" opacity=".7"/></svg><span class="name">dashboard/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#F0997B" opacity=".7"/></svg><span class="name">results/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#F0997B" opacity=".7"/></svg><span class="name">admission-form/page.tsx</span></div>
+
+      
+      <div class="item i2">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#378ADD" opacity=".6"/><rect x="1" y="3" width="6" height="3" rx="1" fill="#185FA5"/></svg>
+        <span class="name">(admin)/</span><span class="cmt">— protected admin routes</span>
+      </div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#85B7EB" opacity=".7"/></svg><span class="name">dashboard/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#85B7EB" opacity=".7"/></svg><span class="name">students/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#85B7EB" opacity=".7"/></svg><span class="name">courses/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#85B7EB" opacity=".7"/></svg><span class="name">notices/page.tsx</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#85B7EB" opacity=".7"/></svg><span class="name">faculty/page.tsx</span></div>
+
+      
+      <div class="sec i1">API Routes</div>
+      <div class="item i2">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#639922" opacity=".6"/><rect x="1" y="3" width="6" height="3" rx="1" fill="#3B6D11"/></svg>
+        <span class="name">api/</span><span class="badge b-be">backend</span>
+      </div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#C0DD97" opacity=".7"/></svg><span class="name">auth/[...nextauth]/route.ts</span><span class="cmt">— NextAuth</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#C0DD97" opacity=".7"/></svg><span class="name">students/route.ts</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#C0DD97" opacity=".7"/></svg><span class="name">courses/route.ts</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#C0DD97" opacity=".7"/></svg><span class="name">notices/route.ts</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#C0DD97" opacity=".7"/></svg><span class="name">results/route.ts</span></div>
+      <div class="item i3"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#C0DD97" opacity=".7"/></svg><span class="name">upload/route.ts</span><span class="cmt">— Cloudinary</span></div>
+
+      <hr class="div">
+
+      
+      <div class="sec">Components</div>
+      <div class="item i1">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#D4537E" opacity=".6"/><rect x="1" y="3" width="6" height="3" rx="1" fill="#993556"/></svg>
+        <span class="name">components/</span><span class="badge b-ui">UI</span>
+      </div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#D4537E" opacity=".4"/><rect x="1" y="3" width="5" height="3" rx="1" fill="#993556"/></svg><span class="name">ui/</span><span class="cmt">— shadcn/ui, reusable atoms</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#D4537E" opacity=".4"/><rect x="1" y="3" width="5" height="3" rx="1" fill="#993556"/></svg><span class="name">layout/</span><span class="cmt">— Navbar, Footer, Sidebar</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#D4537E" opacity=".4"/><rect x="1" y="3" width="5" height="3" rx="1" fill="#993556"/></svg><span class="name">sections/</span><span class="cmt">— Hero, About, Stats, CTA</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#D4537E" opacity=".4"/><rect x="1" y="3" width="5" height="3" rx="1" fill="#993556"/></svg><span class="name">effects/</span><span class="cmt">— GSAP, Framer, Particles</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#D4537E" opacity=".4"/><rect x="1" y="3" width="5" height="3" rx="1" fill="#993556"/></svg><span class="name">forms/</span><span class="cmt">— AdmissionForm, LoginForm</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#D4537E" opacity=".4"/><rect x="1" y="3" width="5" height="3" rx="1" fill="#993556"/></svg><span class="name">admin/</span><span class="cmt">— Dashboard widgets, tables</span></div>
+
+      <hr class="div">
+
+      
+      <div class="sec">Data Layer <span class="mongo-tag">MongoDB</span></div>
+      <div class="item i1">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#4DB33D" opacity=".7"/><rect x="1" y="3" width="6" height="3" rx="1" fill="#2a6b28"/></svg>
+        <span class="name">models/</span><span class="badge b-db">mongoose</span>
+      </div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#4DB33D" opacity=".5"/></svg><span class="name">User.model.ts</span><span class="cmt">— name, email, role, password</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#4DB33D" opacity=".5"/></svg><span class="name">Student.model.ts</span><span class="cmt">— roll, dept, semester, results</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#4DB33D" opacity=".5"/></svg><span class="name">Course.model.ts</span><span class="cmt">— name, dept, credits, faculty</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#4DB33D" opacity=".5"/></svg><span class="name">Faculty.model.ts</span><span class="cmt">— name, dept, designation</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#4DB33D" opacity=".5"/></svg><span class="name">Notice.model.ts</span><span class="cmt">— title, body, date, pinned</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#4DB33D" opacity=".5"/></svg><span class="name">Event.model.ts</span><span class="cmt">— title, date, venue, desc</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#4DB33D" opacity=".5"/></svg><span class="name">Admission.model.ts</span><span class="cmt">— applicant info, status</span></div>
+
+      
+      <div class="item i1" style="margin-top:6px">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#888780" opacity=".6"/><rect x="1" y="3" width="6" height="3" rx="1" fill="#5F5E5A"/></svg>
+        <span class="name">lib/</span><span class="badge b-be">backend</span>
+      </div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#4DB33D" opacity=".6"/></svg><span class="name">mongodb.ts</span><span class="cmt">— mongoose connection singleton</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#D3D1C7" opacity=".7"/></svg><span class="name">auth.ts</span><span class="cmt">— NextAuth config</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#D3D1C7" opacity=".7"/></svg><span class="name">cloudinary.ts</span><span class="cmt">— image upload helper</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#D3D1C7" opacity=".7"/></svg><span class="name">mail.ts</span><span class="cmt">— Nodemailer / Resend</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#D3D1C7" opacity=".7"/></svg><span class="name">utils.ts</span><span class="cmt">— shared helpers</span></div>
+
+      <hr class="div">
+
+      
+      <div class="sec">State &amp; Hooks</div>
+      <div class="item i1">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="10" rx="2" fill="#534AB7" opacity=".5"/><rect x="1" y="3" width="6" height="3" rx="1" fill="#3C3489"/></svg>
+        <span class="name">store/</span><span class="badge b-fe">frontend</span>
+      </div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#CECBF6" opacity=".7"/></svg><span class="name">useStudent.ts</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#CECBF6" opacity=".7"/></svg><span class="name">useAdmin.ts</span></div>
+      <div class="item i2"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#CECBF6" opacity=".7"/></svg><span class="name">useTheme.ts</span><span class="cmt">— dark/light toggle</span></div>
+
+      <hr class="div">
+
+      
+      <div class="sec">Config &amp; Root</div>
+      <div class="item i1"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#888780" opacity=".5"/></svg><span class="name">middleware.ts</span><span class="cmt">— route protection</span><span class="badge b-cfg">config</span></div>
+      <div class="item i1"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#888780" opacity=".5"/></svg><span class="name">next.config.ts</span></div>
+      <div class="item i1"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#888780" opacity=".5"/></svg><span class="name">tailwind.config.ts</span></div>
+      <div class="item i1"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#888780" opacity=".5"/></svg><span class="name">.env.local</span><span class="cmt">— MONGODB_URI, NEXTAUTH_SECRET...</span></div>
+      <div class="item i1"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#888780" opacity=".5"/></svg><span class="name">package.json</span></div>
+      <div class="item i1"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#888780" opacity=".5"/></svg><span class="name">tsconfig.json</span></div>
+      <div class="item i1"><svg class="ico" viewBox="0 0 16 16"><rect x="2" y="1" width="12" height="14" rx="2" fill="#888780" opacity=".5"/></svg><span class="name">README.md</span></div>
+
+      <div class="note" style="margin: 12px 10px 0;">
+        <strong style="color:#CECBF6">public/</strong> — images, icons, fonts (static assets)<br>
+        <strong style="color:#CECBF6">types/</strong> — global TypeScript interfaces &amp; enums<br>
+        <strong style="color:#CECBF6">constants/</strong> — nav links, course list, config values
+      </div>
+
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
