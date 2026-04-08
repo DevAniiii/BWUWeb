@@ -4,48 +4,30 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
+import BwuLogo from "@/components/ui/BwuLogo";
+import Image from "next/image";
 
 const PUBLIC_NAV = [
   { label: "Home", href: "/" },
-  {
-    label: "Academics", href: "#",
-    children: [
-      { label: "Courses",     href: "/courses" },
-      { label: "Departments", href: "/departments" },
-      { label: "Faculty",     href: "/faculty" },
-      { label: "Syllabus",    href: "/syllabus" },
-    ],
-  },
-  {
-    label: "Admissions", href: "#",
-    children: [
-      { label: "Apply Now",    href: "/admissions" },
-      { label: "Eligibility",  href: "/admissions/eligibility" },
-      { label: "Fee Structure",href: "/admissions/fees" },
-      { label: "Scholarships", href: "/admissions/scholarships" },
-    ],
-  },
-  { label: "Faculty",  href: "/faculty" },
-  { label: "Events",   href: "/events" },
-  { label: "Notices",  href: "/notices" },
-  { label: "Contact",  href: "/contact" },
+  { label: "Notices", href: "/notices" },
+  { label: "Contact", href: "/contact" },
 ];
 
 const STUDENT_NAV = [
-  { label: "Overview",   href: "/dashboard" },
-  { label: "Results",    href: "/dashboard/results" },
+  { label: "Overview", href: "/dashboard" },
+  { label: "Results", href: "/dashboard/results" },
   { label: "Attendance", href: "/dashboard/attendance" },
-  { label: "Notices",    href: "/dashboard/notices" },
-  { label: "Pay Fees",   href: "/dashboard/fees" },
-  { label: "Profile",    href: "/dashboard/profile" },
+  { label: "Notices", href: "/dashboard/notices" },
+  { label: "Pay Fees", href: "/dashboard/fees" },
+  { label: "Profile", href: "/dashboard/profile" },
 ];
 
 const ADMIN_NAV = [
   { label: "Dashboard", href: "/admin/dashboard" },
-  { label: "Students",  href: "/admin/students" },
-  { label: "Courses",   href: "/admin/courses" },
-  { label: "Notices",   href: "/admin/notices" },
-  { label: "Faculty",   href: "/admin/faculty" },
+  { label: "Students", href: "/admin/students" },
+  { label: "Courses", href: "/admin/courses" },
+  { label: "Notices", href: "/admin/notices" },
+  { label: "Faculty", href: "/admin/faculty" },
 ];
 
 export default function Navbar() {
@@ -53,11 +35,11 @@ export default function Navbar() {
   const { data: session, status } = useSession();
   const role = (session?.user as any)?.role;
 
-  const [scrolled, setScrolled]           = useState(false);
-  const [mobileOpen, setMobileOpen]       = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const dropdownTimeout = useRef<number | undefined>(undefined);
-  const navRef                            = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20);
@@ -81,9 +63,9 @@ export default function Navbar() {
     href !== "#" && (pathname === href || pathname.startsWith(href + "/"));
 
   const isLoggedIn = status === "authenticated";
-  const isStudent  = isLoggedIn && role === "student";
-  const isAdmin    = isLoggedIn && role === "admin";
-  const navLinks   = isAdmin ? ADMIN_NAV : isStudent ? STUDENT_NAV : PUBLIC_NAV;
+  const isStudent = isLoggedIn && role === "student";
+  const isAdmin = isLoggedIn && role === "admin";
+  const navLinks = isAdmin ? ADMIN_NAV : isStudent ? STUDENT_NAV : PUBLIC_NAV;
 
   return (
     <>
@@ -101,16 +83,20 @@ export default function Navbar() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex items-center justify-between h-16">
 
-            {/* ── Logo ── */}
+
             <Link href={isStudent ? "/dashboard" : isAdmin ? "/admin/dashboard" : "/"} className="flex items-center gap-3 group flex-shrink-0">
-              <div className="relative w-8 h-8 flex-shrink-0">
-                <div className="absolute inset-0 rounded-lg opacity-80 group-hover:opacity-100 transition-opacity duration-300"
-                  style={{ background: "linear-gradient(135deg, #0ea5e9, #6366f1)" }} />
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="text-white text-xs font-bold" style={{ fontFamily: "'Syne', sans-serif" }}>BU</span>
+             <div
+                style={{ width: 65 , height: 50  }}
+                className="relative rounded-lg p-[2px] bg-gradient-to-br from-cyan-500 to-indigo-500"
+              >
+                <div className="relative w-full h-full bg-slate-900 rounded-md overflow-hidden">
+                  <Image
+                    src="/imgs/logo.svg"
+                    alt="BWU Logo"
+                    fill
+                    className="object-contain"
+                  />
                 </div>
-                <div className="absolute inset-0 rounded-lg opacity-0 group-hover:opacity-60 transition-opacity duration-300 blur-md"
-                  style={{ background: "linear-gradient(135deg, #0ea5e9, #6366f1)" }} />
               </div>
               <div className="hidden sm:block">
                 <span className="text-white font-bold text-base leading-none block" style={{ fontFamily: "'Syne', sans-serif" }}>Brainware</span>
@@ -118,7 +104,7 @@ export default function Navbar() {
               </div>
             </Link>
 
-            {/* ── Desktop Nav ── */}
+
             <div className="hidden lg:flex items-center gap-1">
               {navLinks.map((link: any) =>
                 link.children ? (
@@ -169,21 +155,41 @@ export default function Navbar() {
               )}
             </div>
 
-            {/* ── Desktop Right CTA ── */}
             <div className="hidden lg:flex items-center gap-3">
               {isLoggedIn ? (
                 <>
-                  {/* user badge */}
+
                   <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900/60">
-                    <div className="w-6 h-6 rounded-md flex items-center justify-center text-[10px] font-bold text-white"
-                      style={{ background: "linear-gradient(135deg, #0ea5e9, #6366f1)" }}>
-                      {session?.user?.name?.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase()}
+
+                    <div className="w-6 h-6 rounded-md overflow-hidden flex-shrink-0 border border-slate-700">
+                      {session?.user?.image ? (
+                        <img
+                          src={session.user.image}
+                          alt={session.user.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div
+                          className="w-full h-full flex items-center justify-center text-[10px] font-bold text-white"
+                          style={{ background: "linear-gradient(135deg, #0ea5e9, #6366f1)" }}
+                        >
+                          {session?.user?.name
+                            ? session.user.name
+                              .split(" ")
+                              .map((n) => n[0])
+                              .join("")
+                              .slice(0, 2)
+                              .toUpperCase()
+                            : "ST"}
+                        </div>
+                      )}
                     </div>
+
                     <span className="text-slate-300 text-xs font-mono">
                       {(session?.user as any)?.studentCode}
                     </span>
                   </div>
-                  {/* logout */}
+      
                   <button
                     onClick={() => signOut({ callbackUrl: "/" })}
                     className="px-4 py-2 text-sm text-slate-400 hover:text-red-400 transition-colors duration-200 flex items-center gap-1.5"
@@ -203,15 +209,7 @@ export default function Navbar() {
                   >
                     Login
                   </Link>
-                  <Link href="/admissions"
-                    className="relative group px-4 py-2 rounded-lg text-sm font-medium text-white overflow-hidden"
-                    style={{ fontFamily: "'DM Sans', sans-serif" }}
-                  >
-                    <span className="absolute inset-0 rounded-lg" style={{ background: "linear-gradient(135deg, #0ea5e9, #6366f1)" }} />
-                    <span className="absolute inset-0 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-                      style={{ background: "linear-gradient(135deg, #38bdf8, #818cf8)", boxShadow: "0 0 20px rgba(99,102,241,0.5)" }} />
-                    <span className="relative">Apply Now</span>
-                  </Link>
+
                 </>
               )}
             </div>
@@ -258,12 +256,7 @@ export default function Navbar() {
                   >
                     Login
                   </Link>
-                  <Link href="/admissions"
-                    className="block text-center px-4 py-2.5 rounded-lg text-sm font-medium text-white"
-                    style={{ background: "linear-gradient(135deg, #0ea5e9, #6366f1)", fontFamily: "'DM Sans', sans-serif" }}
-                  >
-                    Apply Now
-                  </Link>
+
                 </div>
               )}
             </div>

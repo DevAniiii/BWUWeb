@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import BwuLogo from "@/components/ui/BwuLogo";
-
+import Image from "next/image";
 const NAV_GROUPS = [
   {
     group: "Academic",
@@ -77,7 +77,19 @@ export default function StudentSidebar({ user, photo }: Props) {
 
         {/* ── Logo ── */}
         <div className="flex items-center gap-3 px-5 h-16 border-b border-slate-800/60 flex-shrink-0">
-          <BwuLogo size={36} />
+          <div
+                          style={{ width: 45 , height: 35  }}
+                          className="relative rounded-lg p-[2px] bg-gradient-to-br from-cyan-500 to-indigo-500"
+                        >
+                          <div className="relative w-full h-full bg-slate-900 rounded-md overflow-hidden">
+                            <Image
+                              src="/imgs/logo.svg"
+                              alt="BWU Logo"
+                              fill
+                              className="object-contain"
+                            />
+                          </div>
+                        </div>
           <div>
             <p className="text-white text-sm font-bold leading-none" style={{ fontFamily: "'Syne', sans-serif" }}>Brainware</p>
             <p className="text-slate-500 text-[10px] tracking-widest uppercase">Student Portal</p>
