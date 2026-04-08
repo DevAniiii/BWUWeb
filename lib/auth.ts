@@ -29,10 +29,21 @@ export const authOptions: NextAuthOptions = {
           const isValid = await user.comparePassword(credentials.password as string);
           if (!isValid) return null;
 
+          // fetch student photo
+          let photo = null;
+          try {
+            const { connectDB } = await import("@/lib/mongodb");
+            const Student = (await import("@/models/Student.model")).default;
+            await connectDB();
+            const student = await Student.findOne({ studentCode: user.studentCode }, { photo: 1 }).lean() as any;
+            photo = student?.photo ?? null;
+          } catch {}
+
           return {
             id:          user._id.toString(),
             name:        user.name,
             email:       user.email ?? "",
+            image:       photo,
             studentCode: user.studentCode,
             role:        user.role,
           };
@@ -50,6 +61,7 @@ export const authOptions: NextAuthOptions = {
         token.id          = user.id;
         token.studentCode = (user as any).studentCode;
         token.role        = (user as any).role;
+        token.picture     = user.image ?? null;
       }
       return token;
     },
@@ -58,6 +70,7 @@ export const authOptions: NextAuthOptions = {
         session.user.id                   = token.id as string;
         (session.user as any).studentCode = token.studentCode;
         (session.user as any).role        = token.role;
+        session.user.image                = token.picture as string ?? null;
       }
       return session;
     },
