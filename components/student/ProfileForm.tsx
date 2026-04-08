@@ -99,6 +99,7 @@ function buildForm(s: any) {
     // awards — always 4 slots
     academicAwards:    [...(d.academicAwards    ?? []), "","","",""].slice(0, 4),
     nonAcademicAwards: [...(d.nonAcademicAwards ?? []), "","","",""].slice(0, 4),
+    photo: d.photo ?? "",
   };
 }
 
@@ -132,10 +133,12 @@ const selectCls = `${inputCls} cursor-pointer`;
 const readonlyCls = "w-full px-3 py-2.5 rounded-lg border border-slate-800/40 bg-slate-800/30 text-slate-500 text-sm cursor-not-allowed";
 
 export default function ProfileForm({ student, studentCode }: Props) {
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved]   = useState(false);
-  const [error, setError]   = useState("");
-  const [form, setForm]     = useState(() => buildForm(student));
+  const [saving, setSaving]         = useState(false);
+  const [saved, setSaved]           = useState(false);
+  const [error, setError]           = useState("");
+  const [form, setForm]             = useState(() => buildForm(student));
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoPreview, setPhotoPreview]     = useState<string>(student?.photo ?? "");
 
   // ── re-sync form when student data arrives from server ──────
   useEffect(() => {
@@ -151,6 +154,27 @@ export default function ProfileForm({ student, studentCode }: Props) {
         ? f.hobbies.filter((x: string) => x !== h)
         : [...f.hobbies, h],
     }));
+  };
+
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { setError("Photo must be under 2MB."); return; }
+    setPhotoUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("studentCode", studentCode);
+      const res = await fetch("/api/students/upload-photo", { method: "POST", body: formData });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setPhotoPreview(data.url);
+      set("photo", data.url);
+    } catch (err: any) {
+      setError(err.message || "Photo upload failed.");
+    } finally {
+      setPhotoUploading(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -174,6 +198,43 @@ export default function ProfileForm({ student, studentCode }: Props) {
 
   return (
     <form onSubmit={handleSubmit}>
+
+      {/* ── Photo Upload ── */}
+      <Section title="Student Photo">
+        <div className="flex items-center gap-6">
+          <div className="relative flex-shrink-0">
+            <div className="w-24 h-24 rounded-xl overflow-hidden border-2 border-slate-700 bg-slate-800 flex items-center justify-center">
+              {photoPreview ? (
+                <img src={photoPreview} alt="Student photo" className="w-full h-full object-cover" />
+              ) : (
+                <svg className="w-10 h-10 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+              )}
+            </div>
+            {photoUploading && (
+              <div className="absolute inset-0 rounded-xl bg-black/60 flex items-center justify-center">
+                <svg className="w-6 h-6 animate-spin text-cyan-400" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/>
+                </svg>
+              </div>
+            )}
+          </div>
+          <div>
+            <p className="text-white text-sm font-medium mb-1" style={{ fontFamily: "'DM Sans', sans-serif" }}>Upload Profile Photo</p>
+            <p className="text-slate-500 text-xs mb-3" style={{ fontFamily: "'DM Sans', sans-serif" }}>JPG or PNG · Max 2MB · Passport size recommended</p>
+            <label className="cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-700 bg-slate-800 text-slate-300 text-xs hover:border-cyan-500/50 hover:text-cyan-400 transition-all"
+              style={{ fontFamily: "'DM Sans', sans-serif" }}>
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+              Choose Photo
+              <input type="file" accept="image/jpeg,image/png" className="hidden" onChange={handlePhotoChange} />
+            </label>
+          </div>
+        </div>
+      </Section>
 
       {/* ── Student Profile ── */}
       <Section title="Student Profile">
