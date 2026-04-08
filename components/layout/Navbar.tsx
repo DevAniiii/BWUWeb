@@ -86,7 +86,7 @@ export default function Navbar() {
 
             <Link href={isStudent ? "/dashboard" : isAdmin ? "/admin/dashboard" : "/"} className="flex items-center gap-3 group flex-shrink-0">
              <div
-                style={{ width: 65 , height: 50  }}
+                style={{ width: 45 , height: 35  }}
                 className="relative rounded-lg p-[2px] bg-gradient-to-br from-cyan-500 to-indigo-500"
               >
                 <div className="relative w-full h-full bg-slate-900 rounded-md overflow-hidden">
@@ -165,7 +165,7 @@ export default function Navbar() {
                       {session?.user?.image ? (
                         <img
                           src={session.user.image}
-                          alt={session.user.name}
+                          alt={session.user.name ?? "User"}
                           className="w-full h-full object-cover"
                         />
                       ) : (
