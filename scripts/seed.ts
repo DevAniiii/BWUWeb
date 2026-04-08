@@ -8,69 +8,33 @@ import * as dotenv from "dotenv";
 dotenv.config({ path: ".env.local" });
 
 const MONGODB_URI = process.env.MONGODB_URI!;
-if (!MONGODB_URI) { console.error("❌ MONGODB_URI not found"); process.exit(1); }
+if (!MONGODB_URI) {
+  console.error("❌ MONGODB_URI not found");
+  process.exit(1);
+}
 
 const UserSchema = new mongoose.Schema({
   studentCode: { type: String, required: true, unique: true, uppercase: true },
   name:        { type: String, required: true },
   email:       { type: String },
   password:    { type: String, required: true },
-  role:        { type: String, enum: ["student","admin"], default: "student" },
+  role:        { type: String, enum: ["student"], default: "student" },
   isActive:    { type: Boolean, default: true },
 }, { timestamps: true });
 
 const StudentSchema = new mongoose.Schema({
-  user:         { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
-  studentCode:  { type: String, required: true },
-  // name fields
-  firstName:    { type: String },
-  middleName:   { type: String },
-  surname:      { type: String },
-  name:         { type: String, required: true },
-  // academic
-  campus:       { type: String, default: "Barasat" },
+  user:        { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  studentCode: { type: String, required: true },
+  name:        { type: String, required: true },
   universityEmail: { type: String },
-  batchName:    { type: String },
-  department:   { type: String, required: true },
-  course:       { type: String, required: true },
-  batch:        { type: String, required: true },
-  semester:     { type: Number, required: true },
-  rollNumber:   { type: String, required: true },
-  abcId:        { type: String },
-  // personal
-  mobile1:      { type: String },
-  mobile2:      { type: String },
-  bloodGroup:   { type: String },
-  dateOfBirth:  { type: Date },
-  religion:     { type: String },
-  caste:        { type: String },
-  nationality:  { type: String },
-  // address
-  presentAddress:  { type: String },
-  presentCity:     { type: String },
-  presentDistrict: { type: String },
-  presentState:    { type: String },
-  presentPin:      { type: String },
-  aadharCard:      { type: String },
-  // guardian
-  fatherName:   { type: String },
-  fatherMobile: { type: String },
-  motherName:   { type: String },
-  motherMobile: { type: String },
-  // academic data
-  results: [{ semester: Number, subject: String, subjectCode: String, marks: Number, maxMarks: Number, grade: String, status: String, _id: false }],
-  sgpa:    [{ semester: Number, sgpa: Number, cgpa: Number, _id: false }],
-  attendance: [{ subjectCode: String, subject: String, present: Number, total: Number, _id: false }],
-  activityPoints: [{ title: String, category: String, points: Number, date: Date, verifiedBy: String, _id: false }],
-  lecturePlan: [{ subjectCode: String, subject: String, totalTopics: Number, completedTopics: Number, faculty: String, _id: false }],
-  // fees
-  totalFee:    { type: Number, default: 0 },
-  paidFee:     { type: Number, default: 0 },
-  feeDueDate:  { type: Date },
-  admissionStatus: { type: String, default: "approved" },
+  department:  { type: String, required: true },
+  course:      { type: String, required: true },
+  batch:       { type: String, required: true },
+  semester:    { type: Number, required: true },
+  rollNumber:  { type: String, required: true },
 }, { timestamps: true });
 
-const User    = mongoose.models.User    ?? mongoose.model("User",    UserSchema);
+const User    = mongoose.models.User    ?? mongoose.model("User", UserSchema);
 const Student = mongoose.models.Student ?? mongoose.model("Student", StudentSchema);
 
 async function seed() {
@@ -79,110 +43,95 @@ async function seed() {
 
   const salt = await bcrypt.genSalt(12);
 
-  // ── Admin ──────────────────────────────────────────────────
-  const adminExists = await User.findOne({ studentCode: "BWU/ADMIN/00/001" });
-  if (!adminExists) {
-    await User.create({
-      studentCode: "BWU/ADMIN/00/001",
-      name:     "Super Admin",
-      email:    "admin@brainware.edu.in",
-      password: await bcrypt.hash("admin@123", salt),
-      role:     "admin",
-    });
-    console.log("✅ Admin created  →  BWU/ADMIN/00/001  /  admin@123");
-  } else {
-    console.log("ℹ️  Admin already exists — skipped");
-  }
+  // ── ALL STUDENTS (INCLUDING 359) ─────────────────────────
+  const students = [
+    ["BWU/BCA/24/359","Anirban Banerjee"],
+    ["BWU/BCA/24/307","Nilay Bhattacharya"],
+    ["BWU/BCA/24/312","Samarpan Kumar Das"],
+    ["BWU/BCA/24/303","Rohit Sarkar"],
+    ["BWU/BCA/24/305","Jit Mistri"],
+    ["BWU/BCA/24/301","Shreya Das"],
+    ["BWU/BCA/24/302","Sangita Tung"],
+    ["BWU/BCA/24/304","Dipasha Haldar"],
+    ["BWU/BCA/24/306","Sourav Pal"],
+    ["BWU/BCA/24/309","Surajit Singha"],
+    ["BWU/BCA/24/310","Sayandutta"],
+    ["BWU/BCA/24/311","Titli Biswas"],
+    ["BWU/BCA/24/317","Subhradeep Paul"],
+    ["BWU/BCA/24/318","Rakesh Bangal"],
+    ["BWU/BCA/24/320","Sabuj Gaitait"],
+    ["BWU/BCA/24/321","Swastik Singha"],
+    ["BWU/BCA/24/322","Arnab Kumar Maity"],
+    ["BWU/BCA/24/323","Ankita Shaw"],
+    ["BWU/BCA/24/324","Priya Saha"],
+    ["BWU/BCA/24/325","Subhrajit Maity"],
+    ["BWU/BCA/24/327","Rajibul Hoque"],
+    ["BWU/BCA/24/328","Dipanjan Paul"],
+    ["BWU/BCA/24/329","Sneha Barman"],
+    ["BWU/BCA/24/330","Sujay Paul"],
+    ["BWU/BCA/24/334","Ayan Dutta"],
+    ["BWU/BCA/24/336","Milan Chanda"],
+    ["BWU/BCA/24/337","Sourav Maji"],
+    ["BWU/BCA/24/338","Rishabh Ekka"],
+    ["BWU/BCA/24/339","Suman Panigrahi"],
+    ["BWU/BCA/24/340","Rajib Ghosh"],
+    ["BWU/BCA/24/343","Arko Jana"],
+    ["BWU/BCA/24/344","Panit Pramanick"],
+    ["BWU/BCA/24/346","Shreya Bera"],
+    ["BWU/BCA/24/347","Arpana Seth"],
+    ["BWU/BCA/24/348","Tejash Kolay"],
+    ["BWU/BCA/24/349","Jasmin Parvin"],
+    ["BWU/BCA/24/350","Subhadip Chakraborty"],
+    ["BWU/BCA/24/353","Indradeep Paul"],
+    ["BWU/BCA/24/354","Jharna Panja"],
+    ["BWU/BCA/24/355","Avisikta Saha"],
+    ["BWU/BCA/24/357","Sneha Pramanik"],
+    ["BWU/BCA/24/358","Uma Acharya"],
+    ["BWU/BCA/24/360","Tirtha Biswas"],
+    ["BWU/BCA/24/474","Sayantan Samanta"],
+    ["BWU/BCA/24/476","Aritra Saha"],
+    ["BWU/BCA/24/477","Ankit Pal"],
+    ["BWU/BCA/24/484","Supriya Dey Roy"],
+    ["BWU/BCA/24/486","Debanjan Saha"],
+    ["BWU/BCA/24/499","Plaban Sarkar"],
+    ["BWU/BCA/24/507","Sagar Nona"],
+  ];
 
-  // ── Test Student ───────────────────────────────────────────
-  const studentUserExists = await User.findOne({ studentCode: "BWU/BCA/24/359" });
+  for (const [code, name] of students) {
+    const exists = await User.findOne({ studentCode: code });
+    if (exists) {
+      console.log(`ℹ️ Skipped ${code}`);
+      continue;
+    }
 
-  if (!studentUserExists) {
+    const roll = code.split("/").pop();
+    const email = `bwubca24${roll}@brainwareuniversity.ac.in`;
+
     const userDoc = await User.create({
-      studentCode: "BWU/BCA/24/359",
-      name:     "Anirban Banerjee",
-      email:    "Anirban@brainware.edu.in",
+      studentCode: code,
+      name,
+      email,
       password: await bcrypt.hash("student@123", salt),
-      role:     "student",
+      role: "student",
     });
 
     await Student.create({
-      user:        userDoc._id,
-      studentCode: "BWU/BCA/24/359",
-      firstName:   "Anirban",
-      surname:     "Banerjee",
-      name:        "Anirban Banerjee",
-      campus:      "Barasat",
-      universityEmail: "bwubca24359@brainwareuniversity.ac.in",
-      batchName:   "BCA-2024-SEC-F (Gr - 2)",
-      department:  "Computer Applications",
-      course:      "BCA",
-      batch:       "2024-2027",
-      semester:    2,
-      rollNumber:  "BCA24359",
-      abcId:       "114182465992",
-      nationality: "Indian",
-      admissionStatus: "approved",
-      totalFee:    60000,
-      paidFee:     47500,
-      feeDueDate:  new Date("2026-06-30"),
-      results: [
-        { semester: 1, subject: "Programming in C",      subjectCode: "BCA101", marks: 82, maxMarks: 100, grade: "A",  status: "Pass" },
-        { semester: 1, subject: "Mathematics I",          subjectCode: "BCA102", marks: 75, maxMarks: 100, grade: "B+", status: "Pass" },
-        { semester: 1, subject: "Digital Electronics",    subjectCode: "BCA103", marks: 68, maxMarks: 100, grade: "B",  status: "Pass" },
-        { semester: 1, subject: "English Communication",  subjectCode: "BCA104", marks: 88, maxMarks: 100, grade: "A+", status: "Pass" },
-      ],
-      sgpa: [
-        { semester: 1, sgpa: 7.80, cgpa: 7.80 },
-      ],
-      attendance: [
-        { subjectCode: "BCA201", subject: "Data Structures",         present: 38, total: 45 },
-        { subjectCode: "BCA202", subject: "Mathematics II",           present: 40, total: 45 },
-        { subjectCode: "BCA203", subject: "Web Technology",           present: 30, total: 45 },
-        { subjectCode: "BCA204", subject: "Database Management",      present: 43, total: 45 },
-        { subjectCode: "BCA205", subject: "Computer Organisation",    present: 28, total: 45 },
-      ],
-      activityPoints: [
-        { title: "Participated in TechFest 2025", category: "Technical", points: 10, date: new Date("2025-10-15"), verifiedBy: "Dean" },
-        { title: "NSS Volunteer",                  category: "Social",    points: 5,  date: new Date("2025-09-01"), verifiedBy: "NSS Coordinator" },
-      ],
-      lecturePlan: [
-        { subjectCode: "BCA201", subject: "Data Structures",      totalTopics: 20, completedTopics: 15, faculty: "Prof. A. Sharma" },
-        { subjectCode: "BCA202", subject: "Mathematics II",        totalTopics: 18, completedTopics: 18, faculty: "Prof. B. Das" },
-        { subjectCode: "BCA203", subject: "Web Technology",        totalTopics: 22, completedTopics: 12, faculty: "Prof. C. Roy" },
-        { subjectCode: "BCA204", subject: "Database Management",   totalTopics: 20, completedTopics: 20, faculty: "Prof. D. Sen" },
-        { subjectCode: "BCA205", subject: "Computer Organisation", totalTopics: 16, completedTopics: 10, faculty: "Prof. E. Ghosh" },
-      ],
+      user: userDoc._id,
+      studentCode: code,
+      name,
+      universityEmail: email,
+      department: "Computer Applications",
+      course: "BCA",
+      batch: "2024-2027",
+      semester: 2,
+      rollNumber: `BCA24${roll}`,
     });
-    console.log("✅ Student created →  BWU/BCA/24/359  /  student@123");
-  } else {
-    // ── update existing student with new fields ──────────────
-    await Student.findOneAndUpdate(
-      { studentCode: "BWU/BCA/24/359" },
-      {
-        $set: {
-          firstName:   "Anirban",
-          surname:     "Banerjee",
-          campus:      "Barasat",
-          universityEmail: "bwubca24359@brainwareuniversity.ac.in",
-          batchName:   "BCA-2024-SEC-F (Gr - 2)",
-          abcId:       "114182465992",
-          nationality: "Indian",
-          totalFee:    60000,
-          paidFee:     47500,
-          feeDueDate:  new Date("2026-06-30"),
-        }
-      }
-    );
-    console.log("✅ Existing student updated with new fields");
+
+    console.log(`✅ Added ${code}`);
   }
 
   await mongoose.disconnect();
-  console.log("\n🎉 Seed complete!");
-  console.log("─────────────────────────────────────────");
-  console.log("Admin  : BWU/ADMIN/00/001  →  admin@123");
-  console.log("Student: BWU/BCA/24/359    →  student@123");
-  console.log("─────────────────────────────────────────");
+  console.log("🎉 Seeding completed!");
 }
 
 seed().catch((err) => {
