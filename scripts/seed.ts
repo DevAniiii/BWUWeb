@@ -249,11 +249,11 @@ async function seed() {
       department: "Computer Applications",
       course: "BCA",
       batch: "2024-2027",
-      semester: 2,
+      semester: 4,
       rollNumber: `BCA24${roll}`,
 
       // 🔥 NEW DATA
-      sgpa: [{ semester: 1, sgpa: sg, cgpa: sg }],
+      sgpa: [{ semester: 3, sgpa: sg, cgpa: sg }],
       results: resultsGen(),
       attendance: attendanceGen(),
       activityPoints: activityGen(),
