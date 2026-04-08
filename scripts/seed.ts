@@ -50,11 +50,15 @@ const Student = mongoose.models.Student ?? mongoose.model("Student", StudentSche
 
 // ---------- HELPERS ----------
 const subjects = [
-  { name: "Data Structures", code: "BCA201" },
-  { name: "Mathematics II", code: "BCA202" },
-  { name: "Web Technology", code: "BCA203" },
-  { name: "Database Management", code: "BCA204" },
-  { name: "Computer Organisation", code: "BCA205" },
+  { name: "Object Oriented Programming in JAVA Lab", code: "BCA49108" },
+  { name: "PHP and MySQL Lab", code: "BCA49109" },
+  { name: "Operating System", code: "BCA40110" },
+  { name: "Aptitude", code: "APT-401" },
+  { name: "Data Warehousing and Data Mining", code: "BCA40204" },
+  { name: "Full-stack Development-I", code: "BCA47111(T)" },
+  { name: "Object Oriented Programming in JAVA", code: "BCA40107" },
+  { name: "Communicative English Lab", code: "AEC09001" },
+  { name: "Basic AI Tools & Applications", code: "6BWUVAC01" },
 ];
 
 function rand(min: number, max: number) {
@@ -75,12 +79,17 @@ function grade(m: number) {
 }
 
 function resultsGen() {
-  return [
-    { subject: "Programming in C", code: "BCA101" },
-    { subject: "Mathematics I", code: "BCA102" },
-    { subject: "Digital Electronics", code: "BCA103" },
-    { subject: "English Communication", code: "BCA104" },
-  ].map((s) => {
+  return  [
+  { subject: "Object Oriented Programming in JAVA Lab", code: "BCA49108" },
+  { subject: "PHP and MySQL Lab", code: "BCA49109" },
+  { subject: "Operating System", code: "BCA40110" },
+  { subject: "Aptitude", code: "APT-401" },
+  { subject: "Data Warehousing and Data Mining", code: "BCA40204" },
+  { subject: "Full-stack Development-I", code: "BCA47111(T)" },
+  { subject: "Object Oriented Programming in JAVA", code: "BCA40107" },
+  { subject: "Communicative English Lab", code: "AEC09001" },
+  { subject: "Basic AI Tools & Applications", code: "6BWUVAC01" }
+].map((s) => {
     const marks = rand(55, 95);
     return {
       semester: 1,
@@ -96,7 +105,7 @@ function resultsGen() {
 
 function attendanceGen() {
   return subjects.map((s) => {
-    const total = rand(40, 95);
+    const total = rand(40, 90);
     const present = rand(Math.floor(total * 0.6), total);
 
     return {
@@ -115,7 +124,7 @@ function activityGen() {
       category: "Technical",
       points: rand(5, 15),
       date: new Date("2025-10-10"),
-      verifiedBy: "Dean",
+      verifiedBy: "Dean of Student Walfare",
     },
     {
       title: "NSS Volunteer",
@@ -128,15 +137,28 @@ function activityGen() {
 }
 
 function lectureGen() {
+  const facultyMap: Record<string, string> = {
+    "BCA49108": "Mr. Souvik Maitra",                 
+    "BCA49109": "Mr. Gourab Dutta / Ms. Abhipsa Guha / Mr. Souvik Maitra", 
+    "BCA40110": "Mr. Arpan Kisore Sarbadhikari",    
+    "APT-401": "Ms. Namrata Banerjee",             
+    "BCA40204": "Dr. S. Senthil Kumar",            
+    "BCA47111(T)": "Ms. Pritha Chakraborty",        
+    "BCA40107": "Mr. Souvik Maitra",               
+    "AEC09001": "Ms. Sayani Chatterjee",           
+    "6BWUVAC01": "Mr. Uttaran Chowdhury",           
+  };
+
   return subjects.map((s) => ({
     subjectCode: s.code,
     subject: s.name,
     totalTopics: rand(18, 22),
     completedTopics: rand(10, 20),
-    faculty: "Prof. " + ["Sharma", "Das", "Roy", "Sen"][rand(0, 3)],
+
+    // 🔥 REAL PROFESSOR
+    faculty: facultyMap[s.code] || "Faculty Not Assigned",
   }));
 }
-
 // ---------- MAIN ----------
 async function seed() {
   await mongoose.connect(MONGODB_URI, { dbName: "brainware-university" });
