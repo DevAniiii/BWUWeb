@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import BwuLogo from "@/components/ui/BwuLogo";
+import Image from "next/image";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,7 +18,7 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [showPass, setShowPass] = useState(false);
 
- 
+
   useEffect(() => {
     const urlError = searchParams.get("error");
     if (urlError) {
@@ -93,10 +95,18 @@ export default function LoginPage() {
                 className="absolute inset-0 rounded-xl"
                 style={{ background: "linear-gradient(135deg, #0ea5e9, #6366f1)" }}
               />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <span className="text-white font-bold text-lg" style={{ fontFamily: "'Syne', sans-serif" }}>
-                  BU
-                </span>
+              <div
+                style={{ width: 75 , height: 60  }}
+                className="relative rounded-lg p-[2px] bg-gradient-to-br from-cyan-500 to-indigo-500"
+              >
+                <div className="relative w-full h-full bg-slate-900 rounded-md overflow-hidden">
+                  <Image
+                    src="/imgs/logo.svg"
+                    alt="BWU Logo"
+                    fill
+                    className="object-contain"
+                  />
+                </div>
               </div>
               <div
                 className="absolute inset-0 rounded-xl blur-lg opacity-40"
@@ -218,19 +228,6 @@ export default function LoginPage() {
               Contact Admin
             </Link>
           </p>
-        </div>
-
-        <div className="text-center mt-5">
-          <Link
-            href="/"
-            className="text-slate-600 hover:text-slate-400 text-sm transition-colors inline-flex items-center gap-1"
-            style={{ fontFamily: "'DM Sans', sans-serif" }}
-          >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-            Back to Home
-          </Link>
         </div>
       </div>
     </main>
