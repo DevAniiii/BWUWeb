@@ -1,36 +1,107 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Brainware University Student Portal
 
-## Getting Started
+A modern full-stack university portal built using Next.js, TypeScript, Tailwind CSS, and MongoDB.
 
-First, run the development server:
+## Features
+
+- Secure Student Login System
+- JWT Authentication
+- Student Dashboard
+- SGPA & Results
+- Attendance Tracking
+- Exam Form & Admit Card
+- Fee Management
+- Notice Board
+- Fully Responsive Design
+- Dark Futuristic UI
+
+---
+
+# Tech Stack
+
+## Frontend
+- Next.js 16
+- TypeScript
+- Tailwind CSS
+- Framer Motion
+- GSAP
+
+## Backend
+- Next.js API Routes
+- NextAuth.js
+- JWT Authentication
+- bcryptjs
+
+## Database & Storage
+- MongoDB Atlas
+- Mongoose
+- Cloudinary
+
+---
+
+# Installation
+
+## Clone Repository
+
+```bash
+git clone https://github.com/DevAniiii/BWUWeb.git
+
+cd BWUWeb
+```
+
+## Install Dependencies
+
+```bash
+npm install
+```
+
+## Setup Environment Variables
+
+Create `.env.local`
+
+```env
+MONGODB_URI=
+
+NEXTAUTH_SECRET=
+
+NEXTAUTH_URL=http://localhost:3000
+
+CLOUDINARY_CLOUD_NAME=
+
+CLOUDINARY_API_KEY=
+
+CLOUDINARY_API_SECRET=
+```
+
+## Run Development Server
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```txt
+http://localhost:3000
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
 
-To learn more about Next.js, take a look at the following resources:
+# Future Plans
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- Admin Dashboard
+- AI Chatbot
+- Online Payments
+- Mobile Application
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+---
 
-## Deploy on Vercel
+## 📝 License
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 👤 Author
+
+[@DevAniiii](https://github.com/DevAniiii)
+[@OriginalAni](https://t.me/OriginalAni)
