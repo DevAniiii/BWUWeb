@@ -1,0 +1,10 @@
+node_modules
+dist
+.next
+out
+coverage
+pnpm-lock.yaml
+legacy
+playwright-report
+test-results
+infrastructure/backups

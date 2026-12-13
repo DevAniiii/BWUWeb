@@ -1,0 +1,110 @@
+# syntax=docker/dockerfile:1
+
+# ---------------------------------------------------------------------------
+# @ams/api — production image
+#
+# Stages:
+#   base      Node 22 + pnpm, shared by every stage below.
+#   deps      Lockfile, workspace manifests and `pnpm install`. Isolated from
+#             application sources so editing code does not re-resolve packages;
+#             the pnpm store is a BuildKit cache mount, so even a cold layer
+#             reuses downloaded packages.
+#   build     Sources + `tsup` bundle (apps/api/dist/main.js).
+#   prod-deps `pnpm deploy --prod`, which produces a self-contained dependency
+#             tree (no symlinks escaping the directory).
+#   runtime   Debian slim, non-root `node` user, dist + production deps only.
+#
+# Debian rather than Alpine on purpose: @node-rs/argon2 ships prebuilt glibc
+# binaries and the API image must not depend on musl builds existing for the
+# pinned version.
+#
+# Build from the repository root:
+#   docker build -f infrastructure/docker/Dockerfile.api -t university-ams/api .
+# ---------------------------------------------------------------------------
+
+FROM node:22-bookworm-slim AS base
+ENV PNPM_HOME=/pnpm \
+    PATH=/pnpm:$PATH \
+    npm_config_store_dir=/pnpm/store \
+    COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable \
+ && corepack prepare pnpm@10.34.9 --activate
+WORKDIR /app
+
+# ---------------------------------------------------------------------------
+# Dependencies
+#
+# The manifest of *every* workspace package is required, not only the ones this
+# image uses: `pnpm install --frozen-lockfile` verifies the lockfile against the
+# whole workspace, so a missing importer fails the build. The list mirrors the
+# globs in pnpm-workspace.yaml — keep it in sync when a package is added or
+# removed.
+# ---------------------------------------------------------------------------
+FROM base AS deps
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc ./
+COPY apps/api/package.json apps/api/
+COPY apps/worker/package.json apps/worker/
+COPY apps/web/package.json apps/web/
+COPY apps/e2e/package.json apps/e2e/
+COPY packages/config/package.json packages/config/
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/domain/package.json packages/domain/
+COPY packages/ui/package.json packages/ui/
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile
+
+# ---------------------------------------------------------------------------
+# Build
+#
+# `--filter "@ams/api..."` builds the API and its workspace dependencies in
+# topological order, and `--if-present` tolerates packages that ship raw sources
+# and define no build script (packages/contracts, packages/domain).
+# ---------------------------------------------------------------------------
+FROM deps AS build
+COPY packages/ ./packages/
+COPY apps/api/ ./apps/api/
+RUN pnpm --filter "@ams/api..." --if-present build
+
+# ---------------------------------------------------------------------------
+# Production dependency tree
+#
+# pnpm 10 only deploys from a workspace with inject-workspace-packages enabled;
+# the fallback keeps the image buildable when that setting is absent. The API
+# bundle inlines @ams/* (`noExternal` in tsup.config.ts), so the deployed source
+# files are not needed at runtime and are dropped.
+# ---------------------------------------------------------------------------
+FROM build AS prod-deps
+RUN set -eux; \
+    rm -rf /prod/api; \
+    if ! pnpm --filter @ams/api deploy --prod /prod/api; then \
+      echo "deploy: retrying with --legacy (inject-workspace-packages is not enabled)" >&2; \
+      rm -rf /prod/api; \
+      pnpm --filter @ams/api deploy --prod --legacy /prod/api; \
+    fi; \
+    rm -rf /prod/api/src /prod/api/tsconfig.json /prod/api/tsup.config.ts /prod/api/eslint.config.mjs
+
+# ---------------------------------------------------------------------------
+# Runtime
+# ---------------------------------------------------------------------------
+FROM node:22-bookworm-slim AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+
+COPY --from=prod-deps --chown=node:node /prod/api ./
+COPY --from=build --chown=node:node /app/apps/api/dist ./dist
+COPY --chown=root:root infrastructure/docker/entrypoint.sh /usr/local/bin/ams-entrypoint
+COPY --chown=root:root infrastructure/scripts/wait-for.sh /usr/local/bin/wait-for
+RUN chmod 0755 /usr/local/bin/ams-entrypoint /usr/local/bin/wait-for
+
+USER node
+EXPOSE 4000
+
+# The application already handles SIGTERM: stop accepting connections, drain
+# in-flight requests, close Mongo and Redis. No init shim is needed.
+STOPSIGNAL SIGTERM
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "-e", "const p=process.env.PORT||4000;fetch('http://127.0.0.1:'+p+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+ENTRYPOINT ["/usr/local/bin/ams-entrypoint"]
+CMD ["node", "dist/main.js"]

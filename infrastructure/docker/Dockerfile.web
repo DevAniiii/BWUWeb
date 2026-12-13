@@ -1,0 +1,131 @@
+# syntax=docker/dockerfile:1
+
+# ---------------------------------------------------------------------------
+# @ams/web — production image (Next.js 16 App Router, React 19)
+#
+# Requires `output: "standalone"` in apps/web/next.config.ts. The standalone
+# bundle contains exactly the server files Next traced, so the runtime image
+# carries no build toolchain and no development dependencies.
+#
+# Stages:
+#   base      Node 22 Alpine + pnpm (+ libc6-compat for prebuilt native modules).
+#   deps      Lockfile, every workspace manifest and `pnpm install`.
+#   build     Sources + `next build`; NEXT_PUBLIC_* values are baked in here.
+#   prod      Normalises the standalone output so the runtime image need not know
+#             how Next rooted its file tracing (see below).
+#   runtime   Alpine, non-root, standalone server + static assets + public/.
+#
+# Alpine works for this image because the only native dependency that matters
+# (@next/swc, sharp) publishes musl prebuilds; the API and worker use Debian for
+# @node-rs/argon2's glibc binaries.
+#
+# Build from the repository root:
+#   docker build -f infrastructure/docker/Dockerfile.web \
+#     --build-arg NEXT_PUBLIC_APP_NAME="University AMS" -t university-ams/web .
+# ---------------------------------------------------------------------------
+
+FROM node:22-alpine AS base
+RUN apk add --no-cache libc6-compat
+ENV PNPM_HOME=/pnpm \
+    PATH=/pnpm:$PATH \
+    npm_config_store_dir=/pnpm/store \
+    COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    NEXT_TELEMETRY_DISABLED=1
+RUN corepack enable \
+ && corepack prepare pnpm@10.34.9 --activate
+WORKDIR /app
+
+# ---------------------------------------------------------------------------
+# Dependencies
+#
+# Every workspace manifest is required: `pnpm install --frozen-lockfile`
+# verifies the lockfile against the whole workspace, so a missing importer fails
+# the build. Keep this list in sync with pnpm-workspace.yaml.
+# ---------------------------------------------------------------------------
+FROM base AS deps
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc ./
+COPY apps/api/package.json apps/api/
+COPY apps/worker/package.json apps/worker/
+COPY apps/web/package.json apps/web/
+COPY apps/e2e/package.json apps/e2e/
+COPY packages/config/package.json packages/config/
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/domain/package.json packages/domain/
+COPY packages/ui/package.json packages/ui/
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile
+
+# ---------------------------------------------------------------------------
+# Build
+#
+# NEXT_PUBLIC_* variables are inlined into the client bundle at build time, so
+# they must be build arguments. API_ORIGIN is consumed by the server at runtime
+# (Next rewrites and SSR); it is set here only as a build-time default so a
+# standalone image started without configuration still has a sane value.
+# ---------------------------------------------------------------------------
+FROM deps AS build
+ARG API_ORIGIN=http://api:4000
+ARG NEXT_PUBLIC_APP_NAME="University AMS"
+ENV API_ORIGIN=$API_ORIGIN \
+    NEXT_PUBLIC_APP_NAME=$NEXT_PUBLIC_APP_NAME \
+    NODE_ENV=production
+COPY packages/ ./packages/
+COPY apps/web/ ./apps/web/
+RUN pnpm --filter "@ams/web..." --if-present build
+
+# ---------------------------------------------------------------------------
+# Normalise the standalone output
+#
+# Next traces files from the workspace root, so in a pnpm monorepo the entry
+# point usually lands at .next/standalone/apps/web/server.js. When the app pins
+# outputFileTracingRoot it lands at .next/standalone/server.js instead. Both are
+# supported: the tree is copied as-is (symlinks preserved, which the standalone
+# node_modules relies on) and static/public are placed next to whichever server
+# file exists.
+# ---------------------------------------------------------------------------
+FROM build AS prod
+RUN set -eux; \
+    src=/app/apps/web/.next/standalone; \
+    if [ ! -d "$src" ]; then \
+      echo "error: .next/standalone is missing; set output: \"standalone\" in apps/web/next.config.ts" >&2; \
+      exit 1; \
+    fi; \
+    if [ -f "$src/server.js" ]; then rel=.; else rel=apps/web; fi; \
+    if [ ! -f "$src/$rel/server.js" ]; then \
+      echo "error: no server.js found in $src (looked for ./ and apps/web/)" >&2; \
+      exit 1; \
+    fi; \
+    mkdir -p /prod/web; \
+    cp -a "$src/." /prod/web/; \
+    mkdir -p "/prod/web/$rel/.next/static"; \
+    cp -a /app/apps/web/.next/static/. "/prod/web/$rel/.next/static/"; \
+    if [ -d /app/apps/web/public ]; then \
+      mkdir -p "/prod/web/$rel/public"; \
+      cp -a /app/apps/web/public/. "/prod/web/$rel/public/"; \
+    fi
+
+# ---------------------------------------------------------------------------
+# Runtime
+# ---------------------------------------------------------------------------
+FROM node:22-alpine AS runtime
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=3000 \
+    HOSTNAME=0.0.0.0
+WORKDIR /app
+
+COPY --from=prod --chown=node:node /prod/web ./
+
+USER node
+EXPOSE 3000
+
+STOPSIGNAL SIGTERM
+
+# Any status below 500 means the server is up and rendering; a redirect from /
+# to /login is a healthy response.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD ["node", "-e", "const p=process.env.PORT||3000;fetch('http://127.0.0.1:'+p+'/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"]
+
+# The entry point location depends on how Next rooted file tracing; both known
+# layouts are handled without baking the choice into the image.
+CMD ["sh", "-c", "if [ -f server.js ]; then exec node server.js; else exec node apps/web/server.js; fi"]

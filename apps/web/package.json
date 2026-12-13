@@ -1,0 +1,42 @@
+{
+  "name": "@ams/web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AMS web client — the Next.js App Router frontend for the student portal (and the foundation for the faculty and administrator portals).",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ams/contracts": "workspace:*",
+    "@ams/domain": "workspace:*",
+    "@ams/ui": "workspace:*",
+    "@hookform/resolvers": "7.0.15",
+    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-table": "9.3.1",
+    "date-fns": "4.4.0",
+    "geist": "1.10.0",
+    "lucide-react": "1.91.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-hook-form": "7.93.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@ams/config": "workspace:*",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "10.17.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}
