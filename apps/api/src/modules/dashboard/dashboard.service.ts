@@ -19,30 +19,6 @@ import { createAssessmentsService, type AssessmentsService } from "../assessment
 import { createAnnouncementsService, type AnnouncementsService } from "../announcements/index.js";
 import { createNotificationsService, type NotificationsService } from "../notifications/index.js";
 
-/**
- * Dashboard summaries.
- *
- * ## Why these are purpose-built endpoints rather than composition in the client
- *
- * A dashboard is the most frequently loaded screen in the product. Assembling it from
- * six or eight REST calls would multiply latency by the number of round trips, make
- * the page render in visible stages as each response arrives, and — most importantly —
- * give the client the job of deciding what "below the requirement" means. Deciding
- * that in TypeScript in a browser is how two parts of a product come to disagree about
- * a student's standing.
- *
- * Each dashboard is therefore one authorised read that assembles exactly the values
- * the screen shows, computed by the same domain functions the detail pages use, and
- * cached as a unit with a short TTL. The underlying resources all still have their own
- * paginated endpoints; these summaries exist for the dashboard, not as a replacement.
- *
- * ## Aggregation shape
- *
- * Every per-offering figure below comes from one batched call
- * (`summariseManyOfferings`, `publishedAssessmentSummary`) rather than a call per
- * offering. With eight offerings, a per-offering loop would be eight aggregations for
- * a single page load.
- */
 
 export interface DashboardService {
   student(principal: AuthenticatedPrincipal): Promise<StudentDashboard>;
@@ -63,7 +39,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
   const announcements = injected.announcements ?? createAnnouncementsService(deps);
   const notifications = injected.notifications ?? createNotificationsService(deps);
 
-  // ————————————————————————————— student —————————————————————————————
 
   async function student(principal: AuthenticatedPrincipal): Promise<StudentDashboard> {
     if (principal.primaryRole !== "student") throw scopeDenied("This summary is for students");
@@ -79,11 +54,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
         const { StudentProfileModel } = await import("../users/student-profile.model.js");
         const { AcademicTermModel } = await import("../academic/academic.model.js");
 
-        /**
-         * The student's placement and the current term are read together. The profile
-         * read is the authorisation anchor: a caller without a student profile has no
-         * student dashboard, regardless of the role on their account.
-         */
         const profile = await StudentProfileModel.findOne({ userId: principal.userId })
           .populate("programmeId", "code name")
           .populate("batchId", "code name")
@@ -100,17 +70,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
           termId: term ? toId(term._id) : null,
         });
 
-        /**
-         * Internal totals for every subject in one call. `internalTotalsFor` is the
-         * batched form; calling it per subject would be a query per row on the
-         * dashboard, which is precisely the N+1 the brief forbids.
-         */
-        /**
-         * Internal totals for every subject. `internalTotalsFor` is scoped to one
-         * offering, so the calls are issued in parallel rather than sequentially — a
-         * dashboard with eight subjects costs one round-trip's worth of latency, not
-         * eight.
-         */
         const offeringIds = summary.subjects.map((subject) => subject.offering.id);
         const totalsByOffering = new Map<string, { achieved: number | null; maximum: number; complete: boolean }>();
         if (offeringIds.length > 0) {
@@ -152,12 +111,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
           };
         });
 
-        /**
-         * Recently published results come from the student assessment view, which
-         * already hard-filters on publication and re-validates that filter on a cache
-         * hit. Building the list here from raw result rows would reintroduce the risk
-         * that a draft mark reaches a student.
-         */
         const assessmentView = await assessments.studentView({
           studentUserId: principal.userId,
           termId: term ? toId(term._id) : undefined,
@@ -170,8 +123,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
 
         const shortfall = subjects
           .filter((subject) => subject.standing === "short" || subject.standing === "warning")
-          // Worst first: the subject a student is closest to losing is the one they
-          // need to act on, so it must not be buried.
           .sort((a, b) => (a.percentage ?? 0) - (b.percentage ?? 0));
 
         return {
@@ -214,20 +165,12 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
           cached: false,
         };
       },
-      /**
-       * A cached dashboard is derived from attendance and marks, so it is safe to serve
-       * for its short TTL. It is *not* safe to serve across a role change: a session
-       * whose permissions changed during the TTL would otherwise keep seeing a payload
-       * built for the previous role. The session middleware already rejects a stale
-       * `tokenVersion`, so reaching this point implies the privileges are current.
-       */
       cacheable: (value) => value.subjects.length >= 0,
     });
 
     return { ...result.value, cached: result.source === "cache" };
   }
 
-  // ————————————————————————————— faculty —————————————————————————————
 
   async function faculty(principal: AuthenticatedPrincipal): Promise<FacultyDashboard> {
     const cacheKey = {
@@ -255,11 +198,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
 
         const term = await AcademicTermModel.findOne({ isCurrent: true, status: "active" }).lean();
 
-        /**
-         * Every figure below is computed for *all* of the caller's offerings in one
-         * pass per concern. A loop over offerings issuing three queries each would be
-         * 24 round trips for a dashboard with eight courses.
-         */
         const assignments = await FacultyAssignmentModel.find({
           facultyUserId: principal.userId,
           isActive: true,
@@ -271,14 +209,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
           .map((assignment) => toId((assignment.courseOfferingId as { _id?: unknown })?._id ?? assignment.courseOfferingId))
           .filter((id) => id.length > 0);
 
-        /**
-         * The start of the institution's local day, as a UTC instant.
-         *
-         * Derived from the configured timezone rather than the server clock, so the "today"
-         * boundary matches the one the attendance service enforces when it refuses a
-         * back-dated register. If the two disagreed, the dashboard could offer a draft that
-         * the write path would then reject.
-         */
         const institutionSettings = await deps.settings.get();
         const zone = institutionSettings.institution.timezone;
         const localDay = new Intl.DateTimeFormat("en-CA", {
@@ -334,14 +264,12 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
           recentAnnouncements,
           unread,
         ] = await Promise.all([
-          // One read for the offering metadata, populated to course/section/term.
           CourseOfferingModel.find({ _id: { $in: offeringIds } })
             .populate("courseId", "code title credits")
             .populate("sectionId", "code name")
             .populate("batchId", "code name admissionYear")
             .populate("termId", "code name")
             .lean(),
-          // Sessions grouped by offering and submission state.
           AttendanceSessionModel.aggregate<{ _id: { offering: Types.ObjectId; state: string; status: string }; count: number; lastDate: Date }>([
             { $match: { courseOfferingId: { $in: offeringIds.map((id) => new Types.ObjectId(id)) } } },
             {
@@ -352,18 +280,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
               },
             },
           ]),
-          /**
-           * Draft registers that can still be finished — today's only.
-           *
-           * A register may only be written on the day of its class, so a draft left over from
-           * an earlier day can never be submitted. Listing it would put permanent, unactionable
-           * rows in front of the faculty member and make the "awaiting submission" count a
-           * running total of everything they have ever abandoned. The record is not lost: it
-           * remains in the attendance history and is visible to an administrator.
-           *
-           * `todayStart` is the institution-local day boundary, so the cut is the same one the
-           * attendance service enforces on write.
-           */
           AttendanceSessionModel.find({
             courseOfferingId: { $in: offeringIds },
             submissionState: "draft",
@@ -377,7 +293,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
             { $match: { courseOfferingId: { $in: offeringIds.map((id) => new Types.ObjectId(id)) }, state: { $ne: "archived" } } },
             { $group: { _id: { offering: "$courseOfferingId", state: "$state" }, count: { $sum: 1 } } },
           ]),
-          // Ungraded rows per assessment — the "still to mark" signal.
           AssessmentResultModel.aggregate<{ _id: Types.ObjectId; ungraded: number }>([
             {
               $match: {
@@ -473,10 +388,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
             (row) => toId((row.courseOfferingId as { _id?: unknown })?._id ?? row.courseOfferingId) === offeringId,
           );
 
-          // Class attendance percentage: attended ÷ conducted across the whole roster,
-          // reduced by the policy that applies to *this* offering. Computing it as the
-          // mean of the per-student percentages would let a student with two classes
-          // weigh the same as one with forty.
           const classOutcome = attendance ? applyPolicy(attendance.totals, attendance.policy) : null;
           const classPercentage =
             classOutcome && classOutcome.conducted > 0
@@ -509,8 +420,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
               incomplete: incompleteByOffering.get(offeringId) ?? 0,
             },
             classAttendancePercentage: classPercentage,
-            // A student is below threshold when their own standing is short, which the
-            // batch row already computed against the offering's policy.
             studentsBelowThreshold: attendance
               ? attendance.students.filter((student) => student.outcome.standing === "short").length
               : 0,
@@ -566,11 +475,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
             activeOfferings: cards.length,
             distinctSections,
             enrolledStudents: cards.reduce((sum, card) => sum + card.enrolledStudents, 0),
-            /**
-             * Counted from the same already-scoped list rather than from the unfiltered
-             * aggregate, so the tile cannot claim work that the panel below it refuses to
-             * show. One number, one source.
-             */
             pendingAttendanceSessions: pendingAttendance.length,
             draftAssessments: cards.reduce((sum, card) => sum + card.assessments.draft, 0),
             incompleteAssessments: cards.reduce((sum, card) => sum + card.assessments.incomplete, 0),
@@ -590,7 +494,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
     return { ...result.value, cached: result.source === "cache" };
   }
 
-  // ————————————————————————————— administrator —————————————————————————————
 
   async function administrator(_principal: AuthenticatedPrincipal): Promise<AdminDashboard> {
     const cacheKey = {
@@ -599,9 +502,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
     };
 
     const result = await deps.cache.getOrLoad(cacheKey, {
-      // A deliberately short TTL: an administrator reads this page to decide what needs
-      // attention, and a stale "3 pending corrections" when there are nine is worse
-      // than a slightly slower page.
       ttlSeconds: 60,
       load: async (): Promise<AdminDashboard> => {
         const { UserModel } = await import("../users/user.model.js");
@@ -621,12 +521,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
 
         const term = await AcademicTermModel.findOne({ isCurrent: true, status: "active" }).lean();
 
-        /**
-         * `estimatedDocumentCount` is used for the four totals nobody acts on — a
-         * collection scan to report "1 402 students" instead of "about 1 400" buys
-         * nothing. The workflow counts below *are* acted on, so they use exact
-         * `countDocuments` with a filter.
-         */
         const [
           students,
           faculty,
@@ -657,9 +551,6 @@ export function createDashboardService(deps: Deps, injected: DashboardServiceDep
           AuditLogModel.find().sort({ at: -1 }).limit(8).lean(),
         ]);
 
-        // Institution-wide attendance stands on the same domain arithmetic as a
-        // student's own figure, so the number an administrator sees and the number a
-        // student sees are produced by the same code.
         const institutionAttendance = await attendanceSummary.institutionAttendance({
           termId: term ? toId(term._id) : undefined,
         });

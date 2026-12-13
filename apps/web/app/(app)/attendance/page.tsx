@@ -27,32 +27,6 @@ import { QueryErrorState } from "@/components/states/query-error";
 import { useAttendanceHistory, useAttendanceSummary } from "@/lib/query/hooks";
 import { formatDate, formatPercentage } from "@/lib/format";
 
-/**
- * The attendance page.
- *
- * ## Why this is two tables and not one
- *
- * A student needs two different answers and they come from two different questions:
- *
- *  - **"Am I safe in each subject?"** — a subject-level summary, one row per offering,
- *    answered by the summary endpoint.
- *  - **"What happened in each class?"** — a session-level history, paginated, answered
- *    by the history endpoint.
- *
- * Merging them into one table would either lose the session detail or produce a row per
- * class with the subject repeated, which is unreadable for a student with eight
- * subjects. So the page is: filters, the subject table (the brief's exact columns), then
- * the history below.
- *
- * ## Four rendering rules
- *
- * 1. A subject with no classes held shows `—` and "No classes held", never `0%`.
- * 2. A **cancelled** class is shown as its own state. It is not an absence — no class
- *    happened — and conflating the two is the most common way an attendance UI lies.
- * 3. Late and excused are shown separately from present, because they are counted
- *    differently by the policy even though they are often lumped together.
- * 4. The recovery figure is only shown when it is actionable.
- */
 
 const ALL_SUBJECTS = "__all__";
 const ALL_STATUSES = "__all__";
@@ -65,10 +39,6 @@ export default function AttendancePage() {
   const [toDate, setToDate] = useState<string>("");
   const [page, setPage] = useState(1);
 
-  /**
-   * The history query is keyed on every filter so a change refetches exactly once, and
-   * server-side pagination means the browser never holds a list it did not ask for.
-   */
   const history = useAttendanceHistory({
     page,
     pageSize: 25,
@@ -121,7 +91,6 @@ export default function AttendancePage() {
         }
       />
 
-      {/* ————————————————————————————— filters ————————————————————————————— */}
       <section aria-label="Filters" className="rounded-[6px] border border-border bg-surface p-3">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[200px] flex-1">
@@ -218,7 +187,6 @@ export default function AttendancePage() {
         </div>
       </section>
 
-      {/* ————————————————————————————— subject summary ————————————————————————————— */}
       <section aria-labelledby="subject-attendance-heading">
         <div className="mb-2 flex items-baseline justify-between">
           <h2 id="subject-attendance-heading" className="text-[13px] font-medium text-foreground">
@@ -261,7 +229,6 @@ export default function AttendancePage() {
         </div>
       </section>
 
-      {/* ————————————————————————————— session history ————————————————————————————— */}
       <section aria-labelledby="history-heading">
         <div className="mb-2 flex items-baseline justify-between">
           <h2 id="history-heading" className="text-[13px] font-medium text-foreground">
@@ -329,9 +296,6 @@ export default function AttendancePage() {
                       </TableCell>
                       <TableCell>
                         {entry.sessionStatus === "cancelled" ? (
-                          // A cancelled class is not an absence: no class took place. It is
-                          // rendered as its own state, with a glyph, so it is never read as
-                          // "you missed this".
                           <Badge tone="neutral" glyph="–">
                             Cancelled
                           </Badge>
@@ -449,7 +413,6 @@ function SubjectRow({ subject }: { readonly subject: SubjectAttendanceSummary })
   );
 }
 
-/** Status as glyph + label + tint, so colour is never the only signal. */
 function AttendanceStatusChip({ status }: { readonly status: "present" | "absent" | "late" | "excused" }) {
   const map = {
     present: { label: "Present", glyph: "✓", tone: "sufficient" as const },

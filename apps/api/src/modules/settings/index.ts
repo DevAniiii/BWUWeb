@@ -1,9 +1,3 @@
-/**
- * Institutional settings and academic policy.
- *
- * Exports the router, the service (which every academic module consults to resolve a
- * policy), and the three models for index migrations and integration tests.
- */
 
 export { createSettingsRouter } from "./settings.routes.js";
 export {

@@ -18,28 +18,7 @@ import {
   baseSchemaOptions,
 } from "../../infra/db/schema-conventions.js";
 
-/**
- * Policy collections.
- *
- * Attendance requirements and internal-assessment arithmetic are data, not code.
- * Each row carries a `scope` plus an optional reference, and resolution walks from
- * the most specific scope to the least:
- *
- *     course offering  →  programme  →  institution
- *
- * That ordering is what lets one course run a laboratory-style 60 % requirement
- * while the rest of the university uses 75 %, without duplicating configuration on
- * every other offering. Exactly one row may exist per `(scope, scopeRefId)`, which
- * the unique indexes below enforce — a duplicate policy row would make the resolved
- * requirement depend on document order.
- *
- * The explicit field interfaces below exist because Mongoose cannot infer a schema
- * whose nested fields are themselves subdocuments; without them every property
- * access on a loaded document degrades to `unknown` and the compiler stops being
- * able to help.
- */
 
-// ————————————————————————————— Attendance policy —————————————————————————————
 
 export interface AttendancePolicyFields {
   minimumAttendancePercentage: number;
@@ -47,7 +26,6 @@ export interface AttendancePolicyFields {
   excusedExcludedFromConducted: boolean;
   correctionWindowHours: number;
   lockAfterCorrectionWindow: boolean;
-  /** Typed as the literal `false`: draft rosters must never reach a student figure. */
   draftSessionsAffectStudents: boolean;
   notifyOnShortage: boolean;
   shortageWarningMarginPercent: number;
@@ -64,7 +42,6 @@ const attendancePolicyFieldsSchema = new Schema<AttendancePolicyFields>(
       type: Boolean,
       required: true,
       default: false,
-      // Not a configurable knob: draft rosters must never reach a student figure.
       validate: {
         validator: (value: boolean) => value === false,
         message: "Draft attendance sessions must never affect student figures",
@@ -119,7 +96,6 @@ export const AttendancePolicyModel = model<AttendancePolicyRowFields>(
   COLLECTIONS.attendancePolicies,
 );
 
-// ————————————————————————————— Assessment scheme —————————————————————————————
 
 export interface AssessmentComponentFields {
   key: string;
@@ -214,7 +190,6 @@ export const AssessmentSchemeModel = model<AssessmentSchemeRowFields>(
   COLLECTIONS.assessmentSchemes,
 );
 
-// ————————————————————————————— Institutional settings —————————————————————————————
 
 export interface InstitutionProfileFields {
   name: string;
@@ -247,13 +222,6 @@ export interface SettingsPermissionFields {
   admin: string[];
 }
 
-/**
- * Attendance reminder policy.
- *
- * Mirrors `attendanceReminderSettingsSchema` in the contracts package, which is the
- * authority. Declared here so Mongoose can type the subdocument; the values are validated
- * by Zod on every write, so the schema does not repeat the cross-field rules.
- */
 export interface AttendanceReminderFields {
   graceMinutes: number;
   firstReminderMinutes: number;
@@ -359,7 +327,6 @@ const institutionalSettingsSchema = new Schema<InstitutionalSettingsFields>(
         occurrenceHorizonDays: 28,
       }),
     },
-    /** Bumped on every update; lets a client detect that settings changed under it. */
     revision: { type: Number, required: true, default: 1, min: 1 },
     ...actorFields,
   },
@@ -374,7 +341,6 @@ export const InstitutionalSettingsModel = model<InstitutionalSettingsFields>(
   COLLECTIONS.institutionalSettings,
 );
 
-/** Default document values, used by the seeder and by the settings bootstrapper. */
 export function buildDefaultInstitutionalSettings(institutionName: string) {
   return {
     key: "institution" as const,

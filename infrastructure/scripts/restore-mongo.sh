@@ -1,30 +1,4 @@
 #!/usr/bin/env bash
-#
-# restore-mongo.sh — restore a `mongodump --gzip --archive` snapshot produced by
-# backup-mongo.sh.
-#
-# This is a destructive operation: `mongorestore --drop` deletes every
-# collection it is about to replace. It therefore refuses to do anything without
-# an explicit confirmation (`--yes` or FORCE=1) and prints the plan first.
-#
-# Usage:
-#   restore-mongo.sh [--yes] [--dry-run] [--archive FILE | --latest] [--help]
-#
-# Configuration (environment, also read from .env and
-# infrastructure/docker/.env when present):
-#   MONGODB_URI           Required. Target connection string; the database in its
-#                         path is the restore target.
-#   MONGODB_DB_NAME       Target database when the URI carries none.
-#   BACKUP_DIR            Where --latest looks for archives (default:
-#                         <repo>/infrastructure/backups).
-#   ALLOW_DB_MISMATCH=1   Permit restoring an archive whose database differs from
-#                         the target, remapping the namespaces onto the target.
-#   FORCE=1               Same as --yes.
-#   MONGO_TOOL_MODE       auto (default) | local | docker.
-#   MONGORESTORE_BIN      mongorestore executable name (default: mongorestore).
-#
-# Credentials are never printed.
-#
 set -euo pipefail
 
 SCRIPT_NAME="${0##*/}"
@@ -88,8 +62,6 @@ fail_usage() {
   exit 2
 }
 
-# load_env_file FILE — export KEY=VALUE pairs from a dotenv file without
-# overwriting variables that are already set. Never evaluates the file.
 load_env_file() {
   local file="$1" line key value
   [ -f "$file" ] || return 0
@@ -181,9 +153,6 @@ case "$MONGO_TOOL_MODE" in
   *) fail_usage "MONGO_TOOL_MODE must be one of: auto, local, docker" ;;
 esac
 
-# ---------------------------------------------------------------------------
-# Resolve the archive
-# ---------------------------------------------------------------------------
 if [ -z "$ARCHIVE" ]; then
   [ -d "$BACKUP_DIR" ] || die "no archive given and $BACKUP_DIR does not exist"
   ARCHIVE="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.archive.gz' -print | sort | tail -n 1)"
@@ -198,17 +167,12 @@ ARCHIVE_DIR="$(cd -- "$(dirname -- "$ARCHIVE")" && pwd)"
 ARCHIVE_NAME="${ARCHIVE##*/}"
 ARCHIVE_PATH="$ARCHIVE_DIR/$ARCHIVE_NAME"
 
-# ---------------------------------------------------------------------------
-# Resolve the target database and compare it with the archive's database
-# ---------------------------------------------------------------------------
 URI_DATABASE=""
 if [[ "$MONGODB_URI" =~ ^[a-z+]+://([^@/?#]*@)?[^/?#]+/([^?#]+) ]]; then
   URI_DATABASE="${BASH_REMATCH[2]}"
 fi
 TARGET_DB="${MONGODB_DB_NAME:-${URI_DATABASE:-bwu_ams}}"
 
-# backup-mongo.sh names archives "<database>-<timestamp>.archive.gz", so the
-# prefix identifies the database the archive came from.
 SOURCE_DB="${ARCHIVE_NAME%%-*}"
 case "$SOURCE_DB" in
   '' | "$ARCHIVE_NAME") SOURCE_DB="$TARGET_DB" ;;
@@ -249,9 +213,6 @@ if [ "$CONFIRMED" -ne 1 ]; then
   exit 2
 fi
 
-# ---------------------------------------------------------------------------
-# Choose how to run mongorestore
-# ---------------------------------------------------------------------------
 compose() {
   docker compose -f "$DOCKER_COMPOSE_FILE" "$@"
 }
@@ -289,8 +250,6 @@ else
     die "could not parse MONGODB_URI"
   fi
 
-  # The archive is piped over stdin: it never has to be copied into the
-  # container, and mongorestore's progress output cannot corrupt it.
   compose exec -T mongo mongorestore --uri="$IN_CONTAINER_URI" "${RESTORE_ARGS[@]}" --archive <"$ARCHIVE_PATH"
 fi
 

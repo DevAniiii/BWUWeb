@@ -2,36 +2,15 @@ import type { HTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from "react";
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Table primitives.
- *
- * These are presentation only — real `<table>`, `<thead>`, `<th scope="col">`,
- * `<tbody>` markup, because the accessibility of a data table depends on the
- * browser's own table semantics and on `scope` being correct. No ARIA grid roles
- * are used: a `role="grid"` would opt out of the native table navigation that
- * screen readers already implement well for read-only data.
- *
- * Density is a variant rather than a per-call className so the whole product has
- * one row height. `numeric` right-aligns a cell and switches it to tabular
- * figures, which is what makes a column of percentages scannable.
- *
- * The engine (TanStack Table v9) supplies rows and cells; see `data-table.tsx`.
- */
 
 export type TableDensity = "compact" | "default";
 
 export interface TableProps extends HTMLAttributes<HTMLTableElement> {
   readonly density?: TableDensity;
-  /** Wraps the table in a horizontally scrollable region. Default true. */
   readonly scroll?: boolean;
   readonly containerClassName?: string;
 }
 
-/**
- * A scroll container is required rather than optional in practice: an
- * administrative table with nine columns cannot compress below about 900px, and
- * without `overflow-x` the page itself would scroll sideways.
- */
 export function Table({
   className,
   density = "compact",
@@ -51,7 +30,6 @@ export function Table({
 }
 
 export interface TableHeaderProps extends HTMLAttributes<HTMLTableSectionElement> {
-  /** Sticky headers keep the column meaning visible while scrolling a long list. */
   readonly sticky?: boolean;
 }
 
@@ -82,7 +60,6 @@ export function TableFooter({ className, ...props }: HTMLAttributes<HTMLTableSec
 }
 
 export interface TableRowProps extends HTMLAttributes<HTMLTableRowElement> {
-  /** Zebra striping is off by default: hairline rules are enough in a dense grid. */
   readonly zebra?: boolean;
   readonly interactive?: boolean;
 }
@@ -129,9 +106,7 @@ export function TableHead({ className, numeric = false, width, ...props }: Table
 
 export interface TableCellProps extends TdHTMLAttributes<HTMLTableCellElement> {
   readonly numeric?: boolean;
-  /** Monospace + tabular figures for identifiers and marks. */
   readonly mono?: boolean;
-  /** Height of the row this cell belongs to. Set on cells to stay browser-safe. */
   readonly density?: TableDensity;
 }
 

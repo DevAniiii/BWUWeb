@@ -19,14 +19,6 @@ import {
 import { namedRefOptionalSchema, timestampsSchema, userRefSchema } from "./common/dto.js";
 import { permissionOverridesSchema, permissionsSchema } from "./common/permissions.js";
 
-/**
- * Account and profile contracts.
- *
- * Personal data is deliberately minimal. The portal needs an identity, a way to
- * contact the student, and a guardian contact for attendance escalation — it does
- * not need a national identifier, which would add breach liability for no
- * academic benefit.
- */
 
 export const studentProfileDtoSchema = z.object({
   id: objectIdSchema,
@@ -62,11 +54,6 @@ export const facultyProfileDtoSchema = z.object({
 });
 export type FacultyProfileDto = z.infer<typeof facultyProfileDtoSchema>;
 
-/**
- * The administrative view of an account: identity, roles, resolved permissions
- * and account status. Returned by the administrator user-management module and
- * by `/me`.
- */
 export const accountDtoSchema = z.object({
   id: objectIdSchema,
   email: z.string().nullable(),
@@ -81,19 +68,12 @@ export const accountDtoSchema = z.object({
   lockedUntil: instantSchema.nullable(),
   createdAt: instantSchema,
   updatedAt: instantSchema,
-  /** Exactly one of these is present, matching the account's primary role. */
   student: studentProfileDtoSchema.nullable(),
   faculty: facultyProfileDtoSchema.nullable(),
 });
 export type AccountDto = z.infer<typeof accountDtoSchema>;
 
-// ————————————————————————————— Administrator mutations —————————————————————————————
 
-/**
- * Creating a student creates the account, the student profile and (optionally)
- * an enrolment in one transaction, so a partially created student — an account
- * with no profile, or a profile with no programme — cannot exist.
- */
 export const createStudentRequestSchema = z.object({
   fullName: nameSchema,
   email: emailSchema,
@@ -153,11 +133,6 @@ export const updateFacultyRequestSchema = z
   .refine((value) => Object.keys(value).length > 0, { message: "No changes supplied" });
 export type UpdateFacultyRequest = z.infer<typeof updateFacultyRequestSchema>;
 
-/**
- * Account status change. A reason is mandatory for suspensions because the audit
- * trail must explain why an account lost access, and the reason is surfaced to
- * the account holder on their next sign-in attempt.
- */
 export const updateAccountStatusRequestSchema = z
   .object({
     status: accountStatusSchema,
@@ -173,12 +148,10 @@ export const updateAccountPermissionsRequestSchema = permissionOverridesSchema;
 export type UpdateAccountPermissionsRequest = z.infer<typeof updateAccountPermissionsRequestSchema>;
 
 export const resetAccountPasswordRequestSchema = z.object({
-  /** When omitted the API generates a strong temporary password and returns it once. */
   newPassword: passwordSchema.optional(),
   requirePasswordChange: z.boolean().default(true),
 });
 
-// ————————————————————————————— Queries —————————————————————————————
 
 export const STUDENT_SORT_FIELDS = [
   "createdAt",
@@ -220,11 +193,6 @@ export const listAccountsQuerySchema = listQuerySchema.extend({
 });
 export type ListAccountsQuery = z.infer<typeof listAccountsQuerySchema>;
 
-/**
- * Self-service profile update. Only contact details are writable here: academic
- * placement (programme, batch, section, enrolment number) is owned by the
- * registrar and must not be self-assigned.
- */
 export const updateOwnProfileRequestSchema = z
   .object({
     phone: phoneSchema.nullable().optional(),

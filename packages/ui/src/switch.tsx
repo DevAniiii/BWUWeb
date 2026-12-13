@@ -5,13 +5,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "reac
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Switch — for a setting that takes effect immediately.
- *
- * The track is the product's only `rounded-full` control besides the avatar,
- * because a switch has to read as a physical toggle. State is conveyed by the
- * thumb position as well as the track colour, so it is never colour-only.
- */
 export const Switch = forwardRef<
   ElementRef<typeof SwitchPrimitive.Root>,
   ComponentPropsWithoutRef<typeof SwitchPrimitive.Root>

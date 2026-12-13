@@ -6,19 +6,6 @@ import { useSyncExternalStore, type ReactNode } from "react";
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Toast.
- *
- * The only channel through which the application tells a user that a *server*
- * operation succeeded. The brief is explicit that a success message may appear
- * only after the server has confirmed it, so the query layer and the mutation
- * hooks are the only callers — nothing here is triggered optimistically.
- *
- * The store lives outside React on purpose. `QueryCache.onError` runs outside the
- * component tree, and a toast raised from a query cache needs somewhere to go
- * that is not a hook. `useToast` is a thin subscription over the same store, so
- * components and the cache share one queue and one dismissal model.
- */
 
 export type ToastTone = "neutral" | "success" | "error" | "info";
 
@@ -34,7 +21,6 @@ export interface ToastInput {
   readonly title: string;
   readonly description?: string;
   readonly tone?: ToastTone;
-  /** Milliseconds; `Infinity` keeps it until dismissed. */
   readonly duration?: number;
 }
 
@@ -96,7 +82,6 @@ function error(title: string, description?: string): string {
   return show(description === undefined ? { title, tone: "error" } : { title, description, tone: "error" });
 }
 
-/** Imperative facade, usable outside React (notably from the query cache). */
 export const toast = Object.assign(show, { success, error, show, dismiss, clear });
 
 const toneStyles: Record<ToastTone, { glyph: ReactNode; className: string }> = {
@@ -117,11 +102,6 @@ export function useToast() {
   return { toasts, toast, dismiss, clear };
 }
 
-/**
- * Mounted once, in `app/providers.tsx`. The viewport is a polite live region by
- * default in Radix, so a toast is announced without interrupting the user's
- * current reading position.
- */
 export function Toaster() {
   const { toasts, dismiss: dismissToast } = useToast();
 

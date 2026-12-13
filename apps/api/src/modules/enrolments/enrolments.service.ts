@@ -28,24 +28,6 @@ import { StudentProfileModel } from "../users/student-profile.model.js";
 import { EnrolmentModel, type EnrolmentFields } from "./enrolment.model.js";
 import type { AuthenticatedPrincipal } from "../../types/express.js";
 
-/**
- * Enrolment service.
- *
- * This is the only writer of `course_offerings.enrolledCount`. That counter is a
- * denormalised convenience for list screens; the source of truth is always the
- * `enrolments` collection, which is why `reconcileEnrolledCount` exists for the
- * seeder and a maintenance job to repair drift.
- *
- * Bulk enrolment deliberately does **not** probe for existing enrolments before
- * inserting. It writes with `ordered: false` and classifies the duplicate-key
- * write errors the unique index returns, because a probe-then-insert sequence
- * loses the race between two registrars working through the same section.
- *
- * Dropping is refused once attendance or published results exist. Published marks
- * are an academic statement that a student has already seen; withdrawing the
- * enrolment underneath them would silently remove a record the institution has
- * already stood behind.
- */
 
 export interface EnrolmentListResult {
   readonly items: EnrolmentDto[];
@@ -54,7 +36,6 @@ export interface EnrolmentListResult {
 
 export interface EnrolmentDropResult {
   readonly dropped: number;
-  /** Enrolments that were already dropped or completed and were left untouched. */
   readonly unchanged: number;
 }
 
@@ -132,16 +113,7 @@ export function createEnrolmentsService(deps: Deps): EnrolmentsService {
     };
   }
 
-  // ————————————————————————— Enrol —————————————————————————
 
-  /**
-   * Resolves the students that should be enrolled.
-   *
-   * Whole-section enrolment uses the `{ sectionId: 1, status: 1 }` index on
-   * `student_profiles`; explicit identifiers are resolved with one `$in` query and
-   * any identifier without an active profile is reported back as skipped rather
-   * than failing the whole batch.
-   */
   async function resolveTargets(
     input: CreateEnrolmentsRequest,
     offeringSectionId: Types.ObjectId,
@@ -159,7 +131,6 @@ export function createEnrolmentsService(deps: Deps): EnrolmentsService {
       }));
     }
 
-    // De-duplicated so a repeated identifier cannot inflate the reported total.
     const requested = [...new Set(input.studentUserIds ?? [])];
     const profiles = await StudentProfileModel.find({
       userId: { $in: requested.map((id) => new Types.ObjectId(id)) },
@@ -212,9 +183,6 @@ export function createEnrolmentsService(deps: Deps): EnrolmentsService {
         const documents = targets.map((placement) => ({
           courseOfferingId: offering._id,
           studentUserId: placement.userId,
-          // Taken from the student's own profile, so the denormalised placement
-          // reflects where the student actually is rather than where the offering
-          // assumed they were.
           sectionId: placement.sectionId,
           termId: offering.termId,
           programmeId: placement.programmeId,
@@ -240,8 +208,6 @@ export function createEnrolmentsService(deps: Deps): EnrolmentsService {
               insertedDocs?: unknown[];
               result?: { insertedCount?: number };
             };
-            // A genuine infrastructure failure must abort the transaction; only a
-            // bulk result carrying per-document write errors is a partial success.
             if (!bulk.writeErrors) throw error;
 
             for (const writeError of bulk.writeErrors) {
@@ -265,8 +231,6 @@ export function createEnrolmentsService(deps: Deps): EnrolmentsService {
           }
 
           if (created > 0) {
-            // The counter is advanced by what was actually created, never by the
-            // number requested.
             await CourseOfferingModel.updateOne(
               { _id: offering._id },
               { $inc: { enrolledCount: created } },
@@ -304,17 +268,7 @@ export function createEnrolmentsService(deps: Deps): EnrolmentsService {
     return result;
   }
 
-  // ————————————————————————— Drop —————————————————————————
 
-  /**
-   * Finds the enrolments that are locked because academic records already exist.
-   *
-   * Two grouped aggregations cover the whole batch: one over `attendance_records`
-   * (`{ courseOfferingId: 1, studentUserId: 1 }`) and one that joins
-   * `assessment_results` to its definition and keeps only published assessments.
-   * Checking per enrolment would be the N+1 pattern on the most sensitive path in
-   * the product.
-   */
   async function findLockedKeys(
     enrolments: ReadonlyArray<{ courseOfferingId: Types.ObjectId; studentUserId: Types.ObjectId }>,
   ): Promise<Set<string>> {
@@ -405,11 +359,6 @@ export function createEnrolmentsService(deps: Deps): EnrolmentsService {
 
         let dropped = 0;
         if (active.length > 0) {
-          /**
-           * Grouped by offering so the counter is decremented by exactly the number
-           * of rows this call changed. Decrementing by the number *requested* would
-           * drift whenever a concurrent request dropped one first.
-           */
           const perOffering = new Map<string, Types.ObjectId[]>();
           for (const entry of active) {
             const key = toId(entry.courseOfferingId);
@@ -461,7 +410,6 @@ export function createEnrolmentsService(deps: Deps): EnrolmentsService {
     return { dropped: result.dropped, unchanged: result.unchanged };
   }
 
-  // ————————————————————————— List —————————————————————————
 
   function listPipeline(
     match: QueryFilter<EnrolmentFields>,
@@ -611,12 +559,6 @@ export function createEnrolmentsService(deps: Deps): EnrolmentsService {
     if (query.termId) match["termId"] = new Types.ObjectId(query.termId);
     if (query.status) match["status"] = query.status;
 
-    /**
-     * A faculty member who may read enrolments but not manage them sees only the
-     * offerings they teach. This is a scope rule separate from the route's
-     * permission check: `enrolment:read` answers "may you read enrolments at all?",
-     * this answers "…of which offerings?".
-     */
     if (!hasPermission(principal.permissions, "enrolment:manage")) {
       const assignments = await FacultyAssignmentModel.find({
         facultyUserId: new Types.ObjectId(principal.userId),
@@ -640,18 +582,9 @@ export function createEnrolmentsService(deps: Deps): EnrolmentsService {
     return { items: rows.map(serialiseRow), total };
   }
 
-  // ————————————————————————— Reconciliation —————————————————————————
 
-  /**
-   * Recomputes `enrolledCount` from the enrolments collection.
-   *
-   * Exposed for the seeder and a maintenance job: the counter is only ever moved
-   * transactionally alongside the enrolment it reflects, but a crash between the
-   * two (or a manual database edit) can leave it adrift, and this is the repair.
-   */
   async function reconcileEnrolledCount(offeringId: string): Promise<number> {
     const offering = new Types.ObjectId(offeringId);
-    // Served by `{ courseOfferingId: 1, status: 1 }`.
     const active = await EnrolmentModel.countDocuments({ courseOfferingId: offering, status: "active" });
     await CourseOfferingModel.updateOne(
       { _id: offering },

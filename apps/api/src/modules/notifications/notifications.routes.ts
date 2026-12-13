@@ -23,18 +23,6 @@ import {
 import { principalOf, type Deps } from "../module-deps.js";
 import { createNotificationsService } from "./notifications.service.js";
 
-/**
- * Notification routes.
- *
- * Every path is under `/me`, and every handler derives the recipient from
- * `req.auth.userId` only. There is no notification identifier in the path and no
- * user identifier in any parameter, so there is nothing to tamper with in order to
- * read another account's feed or mark their items read.
- *
- * The body of `/me/notifications/read` is optional: omitting `notificationIds`
- * marks everything unread as read, which is exactly what the bell menu's "mark all"
- * action needs. The route therefore accepts an empty object.
- */
 
 const handle =
   (fn: (req: Request, res: Response) => Promise<void>): RequestHandler =>
@@ -57,7 +45,6 @@ export function createNotificationsRouter(deps: Deps): Router {
     }),
   );
 
-  // The one value read on every page load, so it is memoised per user.
   router.get(
     "/me/notifications/count",
     deps.authenticate,
@@ -78,30 +65,6 @@ export function createNotificationsRouter(deps: Deps): Router {
     }),
   );
 
-  /**
-   * Administrative broadcast.
-   *
-   * ## Why this is a separate route from `POST /announcements`
-   *
-   * An announcement is durable content a person reads later; a notification is a message
-   * pushed to an account's feed. A registrar often wants both and sometimes only one —
-   * "the timetable changed" is a notification, "the 2025 examination policy is published"
-   * is an announcement. Keeping them separate gives each the right storage and retention.
-   *
-   * ## Authorisation
-   *
-   * Guarded by `announcement:manage`, the existing capability for institutional
-   * communication. A broadcast is exactly that: a message from the institution to a group
-   * of its members. Introducing a parallel `notification:send` permission would create two
-   * capabilities meaning the same thing, and one of them would eventually be granted
-   * without the other.
-   *
-   * ## Why the target schema demands a group
-   *
-   * `broadcastTargetSchema` refuses a target with no group dimension, so "everyone,
-   * everywhere" must be a deliberate choice rather than the default of an untouched form.
-   * A broadcast that reaches the whole institution by accident cannot be recalled.
-   */
   const canBroadcast = deps.requirePermission("announcement:manage");
 
   router.get(

@@ -1,38 +1,86 @@
 import type { NextConfig } from "next";
 
 /**
- * Next.js configuration for the AMS web client.
+ * Where the API actually lives.
  *
- * Three decisions are worth stating explicitly.
+ * ## The two ways this misconfigures, and why the build refuses both
  *
- * 1. **The API is proxied, not called cross-origin.** The browser only ever
- *    addresses its own origin (`/api/v1/...`); `rewrites()` forwards those
- *    requests to `API_ORIGIN`. That keeps the session cookie first-party, removes
- *    CORS from the browser path entirely, and means the cookie can stay
- *    `SameSite=Lax` + `HttpOnly` without a credentialed cross-site setup.
+ * The browser only ever calls its own origin (`/api/...`); the Next server forwards those
+ * requests to `API_ORIGIN`. That indirection exists so the session cookie stays first-party
+ * and there is no CORS in the browser path.
  *
- * 2. **`output: "standalone"`.** The deployable artefact is a self-contained
- *    server bundle with only the node_modules it actually needs, which is what
- *    the container image copies. Without it the image would have to ship the
- *    whole monorepo `node_modules`.
+ * It has one failure mode that is very hard to read from the symptom:
  *
- * 3. **Content Security Policy.** The API can send `default-src 'none'` because
- *    it only ever returns JSON. A rendered application cannot: it needs its own
- *    scripts and styles. The policy below is the tightest one that still works:
- *    no remote origins at all, fonts self-hosted by `next/font`, images limited
- *    to this origin plus data/blob URLs.
+ *   If `API_ORIGIN` points at the **same host serving this app**, every `/api/*` request is
+ *   forwarded to itself, forever. Vercel detects the cycle and answers **508 Infinite loop
+ *   detected** — a status that says nothing about the actual mistake, and which appears on
+ *   the first API call, so it looks like a login bug.
  *
- *    `script-src` includes `'unsafe-inline'` for exactly one reason: the
- *    pre-paint theme script in the root layout must run before the first frame,
- *    and a nonce would require per-request middleware plus dynamic rendering of
- *    every route. The mitigating controls are that no API payload or user input is
- *    ever rendered with `dangerouslySetInnerHTML` (the single use is a compile-time
- *    constant in `app/layout.tsx`), no third-party scripts are loaded, and all API
- *    data is rendered as text nodes, which React escapes. A per-request nonce is
- *    the documented upgrade path and is recorded in the report as the remaining
- *    hardening step.
+ * Pointing it at localhost in production fails differently but equally opaquely: every API
+ * call times out or is refused, and the sign-in form reports a network error.
+ *
+ * Both are therefore rejected at build time, with the value and the reason, rather than
+ * shipping a deployment that cannot work.
  */
-const API_ORIGIN = process.env.API_ORIGIN ?? "http://127.0.0.1:4000";
+const RAW_API_ORIGIN = process.env.API_ORIGIN ?? null;
+const IS_PRODUCTION_BUILD = process.env.NODE_ENV === "production";
+
+/**
+ * Whether this build is for a hosted platform rather than a local production run.
+ *
+ * `next build && next start` on a laptop also runs with `NODE_ENV=production`, and pointing
+ * `API_ORIGIN` at `127.0.0.1:4000` is exactly right there. Rejecting localhost
+ * unconditionally would break the only way the production build can be tested before it is
+ * deployed. The platform variables are what distinguish the two cases.
+ */
+const IS_HOSTED_BUILD = Boolean(
+  process.env.VERCEL ||
+    process.env.RENDER ||
+    process.env.FLY_APP_NAME ||
+    process.env.DYNO ||
+    process.env.NETLIFY,
+);
+const API_ORIGIN = RAW_API_ORIGIN ?? "http://127.0.0.1:4000";
+
+if (IS_PRODUCTION_BUILD) {
+  if (!RAW_API_ORIGIN) {
+    throw new Error(
+      "API_ORIGIN is not set. The web app forwards /api/* to the API server, so it must be " +
+        "configured. Set API_ORIGIN to the API's public URL, e.g. https://ams-api.onrender.com",
+    );
+  }
+
+  /**
+   * A self-referential origin is the infinite-loop case. The deployment's own hostnames are
+   * known at build time, so it can be caught here rather than discovered in production.
+   */
+  const ownHosts = [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+    .filter((value): value is string => typeof value === "string" && value.length > 0)
+    .map((value) => value.replace(/^https?:\/\//, ""));
+
+  const originHost = (() => {
+    try {
+      return new URL(API_ORIGIN).host;
+    } catch {
+      throw new Error(`API_ORIGIN is not a valid URL: ${API_ORIGIN}`);
+    }
+  })();
+
+  if (ownHosts.includes(originHost)) {
+    throw new Error(
+      `API_ORIGIN points at this deployment (${originHost}), which would forward every /api/* ` +
+        "request to itself and produce an infinite redirect loop. It must point at the " +
+        "separately deployed API server.",
+    );
+  }
+
+  if (IS_HOSTED_BUILD && /^https?:\/\/(127\.0\.0\.1|localhost)/.test(API_ORIGIN)) {
+    throw new Error(
+      `API_ORIGIN is ${API_ORIGIN}, which is unreachable from this hosting platform. ` +
+        "Set it to the API's public URL.",
+    );
+  }
+}
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -40,22 +88,12 @@ const contentSecurityPolicy = [
   "form-action 'self'",
   "frame-ancestors 'none'",
   "object-src 'none'",
-  // Next injects its runtime bootstrap and the theme script inline; Radix sets
-  // inline `style` attributes for positioning, which `style-src-attr` governs.
-  //
-  // `'unsafe-eval'` is added **in development only**. React 19 uses `eval()` in the
-  // development build to reconstruct callstacks, and Next's dev server relies on it;
-  // without it the bundle throws, hydration never completes, and — as observed while
-  // verifying this page — the sign-in form falls back to a native submit. Production
-  // React never calls `eval`, so the production policy keeps it excluded.
   process.env.NODE_ENV === "production"
     ? "script-src 'self' 'unsafe-inline'"
     : "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
-  // `next/font` self-hosts Geist, so no external font origin is needed.
   "font-src 'self' data:",
   "img-src 'self' data: blob:",
-  // Every network call is same-origin: the API goes through the rewrite below.
   "connect-src 'self'",
   "manifest-src 'self'",
   "worker-src 'self' blob:",
@@ -74,8 +112,6 @@ const securityHeaders = [
   { key: "X-DNS-Prefetch-Control", value: "off" },
 ];
 
-// HSTS is only meaningful over TLS; sending it from a local HTTP dev server would
-// pin the developer's browser to HTTPS for `localhost`.
 if (process.env.NODE_ENV === "production") {
   securityHeaders.push({
     key: "Strict-Transport-Security",
@@ -87,14 +123,20 @@ const nextConfig: NextConfig = {
   output: "standalone",
   reactStrictMode: true,
   poweredByHeader: false,
-  /**
-   * The shared packages are built to JavaScript by `tsup` before the application
-   * builds, so Next consumes their `dist` output and does not transpile them. Listing
-   * them here instead caused Next to resolve their TypeScript *sources*, which then
-   * failed at runtime because those sources expect the application's JSX settings.
-   */
   transpilePackages: [],
 
+  /**
+   * The API proxy.
+   *
+   * Deliberately **not** conditional on the platform. An earlier version disabled this on
+   * Vercel, on the assumption that the API would be served from the same deployment — but the
+   * API is a long-running Express process with MongoDB and Redis connections, which a
+   * serverless function cannot host. It always runs elsewhere, so this proxy is always
+   * needed.
+   *
+   * With it disabled, `/api/v1/auth/login` matched no route and the sign-in attempt failed
+   * without ever reaching the API.
+   */
   async rewrites() {
     return [
       {

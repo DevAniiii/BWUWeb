@@ -14,22 +14,6 @@ import { useAccount, useUpdateProfile } from "@/lib/query/hooks";
 import { toast } from "@/lib/query/hooks";
 import { formatDate } from "@/lib/format";
 
-/**
- * Academic profile.
- *
- * ## What is editable, and what is not
- *
- * Contact details are the student's to change. Academic placement — programme, batch,
- * section, enrolment number, admission year — is owned by the registrar, and the API
- * rejects any attempt to change it regardless of what this page renders. It is shown as
- * read-only values with a note saying who owns them, because a disabled input with no
- * explanation reads as a bug.
- *
- * ## Unsaved changes
- *
- * `isDirty` drives both the save button's enabled state and a before-unload warning, so a
- * student cannot lose a half-typed guardian phone number to a stray back-navigation.
- */
 type FormValues = z.input<typeof updateOwnProfileRequestSchema>;
 
 export default function ProfilePage() {
@@ -45,8 +29,6 @@ export default function ProfilePage() {
   const student = account.data?.student ?? null;
   const faculty = account.data?.faculty ?? null;
 
-  // Hydrate the form once the account arrives. `reset` rather than `setValue` so the
-  // dirty state is measured against the server's values, not the empty defaults.
   useEffect(() => {
     if (!account.data) return;
     form.reset({
@@ -78,8 +60,7 @@ export default function ProfilePage() {
       toast.success("Your profile has been updated.");
       setSavedAt(Date.now());
     } catch {
-      // The global mutation handler raises the message; nothing to add here except
-      // leaving the form dirty so the user's input is not lost.
+      void 0;
     }
   });
 

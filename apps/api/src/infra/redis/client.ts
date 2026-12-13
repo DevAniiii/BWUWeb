@@ -3,28 +3,6 @@ import { createClient, type RedisClientType } from "redis";
 import { resolveRedisUrl, type Env } from "../../config/env.js";
 import type { Logger } from "../logger.js";
 
-/**
- * Redis connection.
- *
- * Redis is used for three workloads with genuinely different requirements:
- * security-critical sessions, evictable read-through caches, and short-lived
- * coordination keys (rate limits, idempotency, locks). They share one connection
- * here because they share one eviction policy; see
- * docs/adr/0006-redis-responsibilities.md for the reasoning and the point at which
- * they must be split onto separate instances.
- *
- * Failure behaviour is the important part of this file:
- *
- *  - `disableOfflineQueue` makes commands reject immediately while disconnected
- *    instead of accumulating in memory. Combined with a bounded reconnect
- *    strategy this prevents the retry storm that turns a Redis restart into an
- *    API outage.
- *  - Reconnection attempts are capped, after which the client stops trying. A
- *    permanently absent Redis should be visible as a degraded health check rather
- *    than an infinite loop of connection errors.
- *  - Every command is wrapped with a hard timeout by the caller, so a Redis that
- *    accepts connections but stops responding cannot stall API requests.
- */
 
 export type AmRedisClient = RedisClientType;
 
@@ -43,7 +21,6 @@ export function redactRedisUrl(url: string): string {
 export async function connectRedis(options: {
   env: Env;
   logger: Logger;
-  /** Overrides the URL, used by integration tests. */
   url?: string;
 }): Promise<RedisContext> {
   const { env, logger } = options;
@@ -56,19 +33,41 @@ export async function connectRedis(options: {
     socket: {
       connectTimeout: env.REDIS_CONNECT_TIMEOUT_MS,
       keepAlive: true,
+      /**
+       * Reconnection is unbounded, with the delay capped.
+       *
+       * ## Why giving up is the wrong behaviour here
+       *
+       * An earlier version returned an `Error` once `REDIS_MAX_RECONNECT_ATTEMPTS` was
+       * exceeded. In the `redis` client, returning an error from this strategy **terminates
+       * reconnection for the lifetime of the process** — so a Redis instance that went away
+       * for a few minutes left the API permanently unable to create sessions. Sign-in kept
+       * failing with `DEPENDENCY_UNAVAILABLE` until somebody restarted the service, even
+       * though Redis had been healthy again for hours.
+       *
+       * That is the worst possible failure shape: a transient outage becomes a permanent one,
+       * and the symptom (login broken) points nowhere near the cause (a client that stopped
+       * trying). Managed Redis instances are routinely recycled, so this is not an edge case.
+       *
+       * Retrying forever with a capped delay is the correct policy for a session store: the
+       * cost of retrying while Redis is down is one connection attempt every 30 seconds, and
+       * the benefit is that recovery is automatic. `connected` is read from `client.isReady`,
+       * so every caller sees the real current state rather than a latched flag.
+       */
       reconnectStrategy: (retries) => {
-        if (retries > env.REDIS_MAX_RECONNECT_ATTEMPTS) {
+        const base = Math.min(2 ** retries * 50, 30_000);
+        const delay = base + Math.floor(Math.random() * 250);
+        // Log the first few attempts loudly, then settle into a periodic reminder, so a
+        // long outage does not fill the log with the same line.
+        if (retries <= env.REDIS_MAX_RECONNECT_ATTEMPTS) {
+          logger.warn({ attempt: retries, delayMs: delay }, "redis reconnect scheduled");
+        } else if (retries % 20 === 0) {
           logger.error(
-            { attempts: retries },
-            "redis reconnect attempts exhausted; cache and sessions are unavailable",
+            { attempts: retries, delayMs: delay },
+            "redis still unreachable; sessions and cache remain unavailable, still retrying",
           );
-          // Returning an Error stops the reconnect loop.
-          return new Error("redis reconnect attempts exhausted");
         }
-        // Exponential backoff capped at three seconds, with jitter so replicas do
-        // not reconnect in lockstep.
-        const base = Math.min(2 ** retries * 50, 3_000);
-        return base + Math.floor(Math.random() * 100);
+        return delay;
       },
     },
   });
@@ -99,8 +98,6 @@ export async function connectRedis(options: {
       try {
         await client.quit();
       } catch {
-        // A quit on an already-broken socket throws; the connection is gone either
-        // way, which is what the caller wanted.
         client.destroy();
       }
     },
@@ -109,15 +106,6 @@ export async function connectRedis(options: {
   return context;
 }
 
-/**
- * Rejects a promise that does not settle within `ms`.
- *
- * node-redis does not expose a portable per-command timeout across the versions we
- * support, and a cache lookup must never be able to stall a request. The
- * underlying command is abandoned rather than cancelled; for read-only cache and
- * rate-limit operations that is harmless, and for writes the database remains the
- * source of truth.
- */
 export async function withTimeout<T>(
   operation: Promise<T>,
   ms: number,

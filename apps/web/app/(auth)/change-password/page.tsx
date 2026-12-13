@@ -11,14 +11,6 @@ import { Button, Field, Input } from "@ams/ui";
 
 import { useChangePassword } from "@/lib/query/hooks";
 
-/**
- * Forced password change.
- *
- * Reached when `mustChangePassword` is set — an account created by an administrator or by
- * a bulk import, holding a temporary password that was transmitted out of band. The layout
- * redirects here and every other page is inaccessible until this succeeds; the API enforces
- * the same rule, so this is a usability affordance rather than the boundary.
- */
 type PasswordValues = z.input<typeof changePasswordRequestSchema>;
 
 export default function ChangePasswordPage() {

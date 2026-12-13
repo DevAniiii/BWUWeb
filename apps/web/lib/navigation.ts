@@ -1,14 +1,6 @@
 
 import type { UserRole } from "@ams/contracts";
 
-/**
- * Navigation and route metadata.
- *
- * One definition drives the sidebar, the mobile bottom bar, the "More" sheet and
- * the breadcrumb, so a route cannot be reachable from one surface and missing
- * from another, and the labels cannot drift apart. It is a plain module (no JSX)
- * so both server and client components can read it.
- */
 
 export type NavIconName =
   | "gauge"
@@ -31,15 +23,8 @@ export type NavIconName =
 export interface NavItem {
   readonly href: string;
   readonly label: string;
-  /**
-   * The icon, by name. See the note in `components/shell/nav-icon.tsx`: a component
-   * reference cannot cross the server/client boundary, so the name travels and the
-   * component is resolved where it is rendered.
-   */
   readonly iconName: NavIconName;
-  /** Shown in the "More" sheet; the sidebar shows every group regardless. */
   readonly mobilePrimary?: boolean;
-  /** One line of context, used by the "More" sheet and the command search. */
   readonly description: string;
 }
 
@@ -123,14 +108,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
   },
 ] as const;
 
-/**
- * Faculty navigation.
- *
- * Ordered by what a faculty member opens first: the classes they teach, then the two
- * repetitive tasks the product exists to make fast (marking attendance and entering
- * marks), then reporting. "Journal" is the audit view restricted to their own actions,
- * which is what answers "did my submission actually save?".
- */
 export const FACULTY_NAV_SECTIONS: readonly NavSection[] = [
   {
     label: "Teaching",
@@ -201,14 +178,6 @@ export const FACULTY_NAV_SECTIONS: readonly NavSection[] = [
   },
 ] as const;
 
-/**
- * Administrator navigation.
- *
- * Grouped by the academic model rather than by screen: structure, then delivery, then
- * governance. An administrator thinks in those terms — "the 2025 intake", "this term's
- * offerings", "who changed this mark" — and a flat alphabetical list of thirteen admin
- * screens would not match any of them.
- */
 export const ADMIN_NAV_SECTIONS: readonly NavSection[] = [
   {
     label: "Overview",
@@ -307,14 +276,12 @@ export const ADMIN_NAV_SECTIONS: readonly NavSection[] = [
   },
 ] as const;
 
-/** Navigation for a role. Unknown roles get the student set, which is the least privileged. */
 export function navSectionsForRole(role: UserRole): readonly NavSection[] {
   if (role === "admin") return ADMIN_NAV_SECTIONS;
   if (role === "faculty") return FACULTY_NAV_SECTIONS;
   return NAV_SECTIONS;
 }
 
-/** The landing page for a role, used after sign-in and by the root redirect. */
 export function homeForRole(role: UserRole): string {
   if (role === "admin") return "/admin";
   if (role === "faculty") return "/faculty";
@@ -327,7 +294,6 @@ export const ALL_NAV_ITEMS: readonly NavItem[] = [
   ...ADMIN_NAV_SECTIONS,
 ].flatMap((section) => section.items);
 
-/** Labels for the breadcrumb, keyed by the first path segment. */
 const ROUTE_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
   attendance: "Attendance",
@@ -358,12 +324,6 @@ export interface Crumb {
   readonly href: string;
 }
 
-/**
- * Builds the breadcrumb trail from the pathname. The student portal is two levels
- * deep, so the trail is the current section plus the page it belongs to; the
- * builder still walks every segment so a nested route added later renders
- * correctly instead of silently collapsing.
- */
 export function breadcrumbsFor(pathname: string): readonly Crumb[] {
   const segments = pathname.split("/").filter((segment) => segment.length > 0);
   if (segments.length === 0) return [{ label: "Dashboard", href: "/dashboard" }];
@@ -373,7 +333,6 @@ export function breadcrumbsFor(pathname: string): readonly Crumb[] {
   }));
 }
 
-/** True when `href` is the current route or an ancestor of it. */
 export function isActiveRoute(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }

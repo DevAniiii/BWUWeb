@@ -5,15 +5,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef, type ReactN
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Tooltip.
- *
- * Only for a control whose meaning is genuinely not visible — an icon-only button,
- * an abbreviated figure. It is never the sole carrier of information a user
- * needs, because a tooltip is unreachable on touch and invisible to a screenshot.
- * The trigger receives `aria-describedby` from Radix, so the text is announced on
- * focus as well as shown on hover.
- */
 export const TooltipProvider = TooltipPrimitive.Provider;
 
 export interface TooltipProps {

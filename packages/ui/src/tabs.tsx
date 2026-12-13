@@ -5,14 +5,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "reac
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Tabs.
- *
- * An underline indicator rather than a segmented control: these tabs switch the
- * *content of a page section* (profile / security / appearance on settings), they
- * are not a mode selector, and the underline reads as navigation between views.
- * Radix wires `role="tablist"`, arrow-key movement and `aria-controls`.
- */
 export const Tabs = TabsPrimitive.Root;
 
 export const TabsList = forwardRef<

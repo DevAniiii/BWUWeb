@@ -1,47 +1,4 @@
-# ---------------------------------------------------------------------------
-# AMS — production overlay for infrastructure/docker/docker-compose.yml
-#
-#   PUBLIC_ORIGIN=https://ams.example.edu \
-#   docker compose \
-#     -f infrastructure/docker/docker-compose.yml \
-#     -f infrastructure/docker/docker-compose.prod.yml \
-#     --env-file infrastructure/docker/.env.production \
-#     config          # validate
-#     up -d           # deploy
-#
-# It changes six things:
-#   1. The data services (mongo, redis) are no longer published on the host, and
-#      neither are the api and the web app: nginx is the single ingress.
-#   2. mongo, mongo-init and redis sit on an internal-only network with no route
-#      off the host; only api, worker and web reach the edge network.
-#   3. Every service gets an explicit restart policy and log rotation.
-#   4. Secrets come from files (Docker secrets) instead of environment
-#      variables, using the *_FILE convention that the image entrypoint and the
-#      official mongo/k8s images understand.
-#   5. nginx is always started (its "proxy" profile is cleared).
-#   6. Production-only configuration is forced: NODE_ENV=production,
-#      COOKIE_SECURE=true, REDIS_REQUIRED=true, TRUST_PROXY=1 (exactly one proxy
-#      hop), ALLOW_DESTRUCTIVE_SCRIPTS=false, LOG_PRETTY=false.
-#
-# ABOUT THE YAML TAGS BELOW
-#   `!reset` and `!override` are Compose extensions. They exist because Compose
-#   *merges* sequences: `ports: []` in an overlay would append nothing and the
-#   base file's published ports would survive, and a plain `environment:` value
-#   cannot delete a key set by the base file. These tags are the only correct way
-#   to express "remove this" in an overlay, so a generic YAML parser that does
-#   not know them will reject this file — `docker compose config` is the parser
-#   that matters here.
-#
-# REQUIRED BEFORE `up`
-#   PUBLIC_ORIGIN  the public https origin, e.g. https://ams.example.edu
-#   The secret files listed in infrastructure/docker/secrets/README.md.
-#   Nothing in this overlay has a default password: a production deployment that
-#   silently falls back to a development credential is worse than one that
-#   refuses to start.
-# ---------------------------------------------------------------------------
 
-# Log rotation for every container: without it, json-file logs grow until the
-# disk fills, which is a classic self-inflicted outage.
 x-logging: &default-logging
   driver: json-file
   options:
@@ -52,14 +9,10 @@ services:
   mongo:
     restart: always
     logging: *default-logging
-    # No host port. The replica set is reachable only from the internal network.
     ports: !reset []
     networks:
       - ams-internal
     environment:
-      # Drop the development credentials inherited from the base file and read
-      # both bootstrap values from files instead. The mongo image resolves
-      # *_FILE natively and refuses to start when both forms are set.
       MONGO_INITDB_ROOT_USERNAME: !reset null
       MONGO_INITDB_ROOT_PASSWORD: !reset null
       MONGO_INITDB_ROOT_USERNAME_FILE: /run/secrets/mongo_root_username
@@ -73,9 +26,6 @@ services:
     logging: *default-logging
     networks:
       - ams-internal
-    # The init script reads plain environment variables, so the image entrypoint
-    # resolves the secrets into them first (it is the same file the API and the
-    # worker use).
     entrypoint:
       - /bin/sh
       - /usr/local/bin/ams-entrypoint
@@ -101,21 +51,14 @@ services:
   redis:
     restart: always
     logging: *default-logging
-    # No host port: sessions, rate-limit counters and the job queue are only
-    # reachable from inside the deployment.
     ports: !reset []
     networks:
       - ams-internal
-    # The password is read from a secret file rather than interpolated from the
-    # environment; `$$(cat ...)` is evaluated by the container's shell.
     command:
       - sh
       - -c
       - exec redis-server /usr/local/etc/redis/redis.conf --requirepass "$$(cat /run/secrets/redis_password)"
     environment:
-      # The healthcheck below reads the file directly, so the plain variable is
-      # no longer needed and is removed to keep the password out of `docker
-      # inspect` output.
       REDIS_PASSWORD: !reset null
     secrets:
       - redis_password
@@ -129,7 +72,6 @@ services:
   api:
     restart: always
     logging: *default-logging
-    # Only nginx is published; the API is reached through it.
     ports: !reset []
     networks:
       - ams-internal
@@ -137,17 +79,11 @@ services:
     environment:
       NODE_ENV: production
       LOG_PRETTY: "false"
-      # nginx is exactly one hop in front of the API, so exactly one proxy hop is
-      # trusted. A larger value would let a client spoof X-Forwarded-For and
-      # evade the rate limiter.
       TRUST_PROXY: "1"
       CORS_ORIGINS: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN to the public origin, for example https://ams.example.edu}
       COOKIE_SECURE: "true"
-      # Sessions, revocation and distributed rate limiting all depend on Redis;
-      # the API must refuse to start without it.
       REDIS_REQUIRED: "true"
       ALLOW_DESTRUCTIVE_SCRIPTS: "false"
-      # Secrets from files, not from the environment.
       SESSION_SECRET: !reset null
       MONGODB_URI: !reset null
       REDIS_URL: !reset null
@@ -163,9 +99,6 @@ services:
     restart: always
     logging: *default-logging
     networks:
-      # The worker keeps an edge attachment so outbound notification and report
-      # delivery still work; its database and queue traffic stays on the
-      # internal network.
       - ams-internal
       - ams-edge
     environment:
@@ -186,7 +119,6 @@ services:
   web:
     restart: always
     logging: *default-logging
-    # Reached through nginx only.
     ports: !reset []
     networks:
       - ams-edge
@@ -194,35 +126,21 @@ services:
   nginx:
     restart: always
     logging: *default-logging
-    # The base file puts nginx behind the "proxy" profile; in production it is
-    # the ingress and must always start.
     profiles: !reset []
     networks:
       - ams-edge
-    # Replace (not append to) the development mapping: 80 by default, and 443
-    # once the TLS server block is enabled — set NGINX_HTTPS_PORT and mount the
-    # certificates at ./nginx/certs.
     ports: !override
       - "${NGINX_HTTP_PORT:-80}:80"
     volumes:
-      # Uncomment together with the TLS server block in nginx/nginx.conf.
-      # - ./nginx/certs:/etc/nginx/certs:ro
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx:/etc/nginx/ams:ro
 
 networks:
-  # internal: true removes the default route, so a compromised data service
-  # cannot reach the internet, and nothing outside the host can reach it.
   ams-internal:
     internal: true
-  # The edge network carries browser traffic (nginx, web) and nginx -> api.
   ams-edge:
     driver: bridge
 
-# File-based secrets. In a single-host Compose deployment these are plain files
-# mounted at /run/secrets/<name>; under Docker Swarm or Kubernetes the same
-# names are provided by the orchestrator. See secrets/README.md for how to
-# create them and why each one exists.
 secrets:
   mongo_root_username:
     file: ./secrets/mongo_root_username

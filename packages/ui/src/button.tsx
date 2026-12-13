@@ -4,22 +4,6 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Button.
- *
- * Two visual decisions carry meaning:
- *
- *  - `primary` is the *only* solid accent control in the product. It appears at
- *    most once per screen region, which is what makes the accent feel
- *    institutional rather than decorative.
- *  - `danger` is toned rather than saturated: a solid red button in a dense
- *    administrative table draws more attention than the consequence warrants,
- *    and the destructive confirmation itself lives in an `AlertDialog`.
- *
- * The loading state keeps the button's measured width by rendering the children
- * invisibly and overlaying a spinner, so a table toolbar does not reflow the
- * moment a request is sent.
- */
 const buttonVariants = cva(
   [
     "relative inline-flex shrink-0 items-center justify-center gap-1.5",
@@ -52,9 +36,7 @@ const buttonVariants = cva(
 export interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
-  /** Disables the control and shows a spinner without changing its width. */
   readonly loading?: boolean;
-  /** Announced to assistive technology while `loading` is set. */
   readonly loadingLabel?: string;
   readonly leadingIcon?: ReactNode;
 }

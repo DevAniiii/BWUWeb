@@ -5,32 +5,8 @@ import { CalendarEntryModel, TimetableEntryModel } from "./timetable.model.js";
 import { toId } from "../../infra/serialisation.js";
 import type { Logger } from "../../infra/logger.js";
 
-/**
- * Materialises class occurrences from the weekly timetable.
- *
- * ## Why this is a free function rather than a service method
- *
- * The seeder needs it, the API needs it, and a test needs it. All three have different
- * dependency sets, so a function that takes only a window and a logger is usable by all of
- * them, while a service method would force each caller to construct the whole container. It
- * also makes the generator testable in isolation, which matters because it is the piece that
- * decides whether a class "existed".
- *
- * ## Three rules it implements
- *
- * 1. **A rule only produces classes inside its own effective window**, intersected with the
- *    requested horizon. An expired rule stops producing classes without being deleted.
- * 2. **A holiday produces nothing at all.** Occurrences are skipped rather than generated
- *    and then cancelled, so a class never appears to have been scheduled on a day the
- *    institution was closed.
- * 3. **Re-running is safe.** The unique `{ offering, date, period }` index means a second
- *    run inserts nothing, so this can run on every boot, after every timetable edit, and on
- *    every monitoring tick without producing duplicates.
- */
 export interface GenerationWindow {
-  /** First date to consider, as a UTC-midnight date. */
   readonly from: Date;
-  /** Last date to consider, inclusive. */
   readonly to: Date;
   readonly utcOffsetMinutes: number;
   readonly logger?: Logger;
@@ -67,11 +43,6 @@ export async function generateOccurrencesForWindow(
 
   if (rules.length === 0) return { created: 0, scanned: 0 };
 
-  /**
-   * Holidays are read once for the whole window rather than per candidate date. An
-   * institution-wide holiday and a scoped one are kept apart because they are matched
-   * against different fields on the rule.
-   */
   const holidays = await CalendarEntryModel.find(
     { suspendsClasses: true, date: { $gte: from, $lte: to } },
     { date: 1, scope: 1, scopeRefId: 1 },
@@ -131,10 +102,6 @@ export async function generateOccurrencesForWindow(
 
   if (documents.length === 0) return { created: 0, scanned };
 
-  /**
-   * `ordered: false` so one collision does not abort the batch. A duplicate key here is the
-   * expected outcome of a re-run, not a failure, so it is counted and reported at debug.
-   */
   try {
     const result = await ClassOccurrenceModel.insertMany(documents, { ordered: false });
     return { created: result.length, scanned };
@@ -150,7 +117,6 @@ export async function generateOccurrencesForWindow(
   }
 }
 
-/** Normalises any date to UTC midnight, which is how occurrences store their day. */
 function startOfDayUtc(value: Date): Date {
   return new Date(`${value.toISOString().slice(0, 10)}T00:00:00.000Z`);
 }

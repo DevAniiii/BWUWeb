@@ -1,33 +1,4 @@
 #!/usr/bin/env bash
-#
-# wait-for.sh — block until one or more TCP endpoints accept connections.
-#
-# Used by the Compose entrypoints so a container does not begin work before the
-# services it depends on are actually accepting connections. Docker's
-# `depends_on: condition: service_healthy` covers this for the compose stack;
-# this helper exists for entrypoint overrides, local scripts and any environment
-# where only a plain TCP readiness signal is available.
-#
-# Usage:
-#   wait-for.sh [options] HOST:PORT [HOST:PORT ...] [-- COMMAND [ARG ...]]
-#
-# Options:
-#   -t, --timeout SECONDS   Give up after SECONDS (default: 60, or
-#                           WAIT_FOR_TIMEOUT_SECONDS when set).
-#   -i, --interval SECONDS  Delay between probes (default: 1, or
-#                           WAIT_FOR_INTERVAL_SECONDS when set).
-#   -q, --quiet             Do not print progress; failures still print.
-#   -h, --help              Show this help and exit.
-#
-# Exit status:
-#   0  every target became reachable (COMMAND, when given, replaces this process)
-#   1  the timeout elapsed before every target was reachable
-#   2  usage error
-#
-# Examples:
-#   wait-for.sh mongo:27017 redis:6379
-#   wait-for.sh --timeout 120 mongo:27017 -- node dist/main.js
-#
 set -euo pipefail
 
 SCRIPT_NAME="${0##*/}"
@@ -84,7 +55,6 @@ require_positive_integer() {
   [ "$value" -gt 0 ] || die "$name must be greater than zero (got '$value')"
 }
 
-# tcp_ready HOST:PORT — succeeds when a TCP connection can be opened.
 tcp_ready() {
   local target="$1" host port
   host="${target%:*}"
@@ -93,8 +63,6 @@ tcp_ready() {
   case "$port" in
     '' | *[!0-9]*) return 1 ;;
   esac
-  # The connection is opened in a subshell, so the file descriptor is released
-  # as soon as the probe finishes.
   if (exec 3<>"/dev/tcp/${host}/${port}") 2>/dev/null; then
     return 0
   fi

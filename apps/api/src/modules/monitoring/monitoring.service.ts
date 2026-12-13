@@ -16,39 +16,6 @@ import { CACHE_GROUPS, notificationDomains } from "../../infra/cache/domains.js"
 import { toId, toIdOrNull } from "../../infra/serialisation.js";
 import type { Deps } from "../module-deps.js";
 
-/**
- * Attendance monitoring.
- *
- * ## What this service is for
- *
- * A faculty member teaches a class, walks out, and forgets to enter the register. Nobody
- * notices until a student asks about their attendance percentage three weeks later, by which
- * point the register has to be reconstructed from memory. This service closes that gap: it
- * compares what *should* have happened (the timetable) with what *did* happen (attendance
- * sessions), and chases the person responsible.
- *
- * ## The one rule it must never break
- *
- * **It must never mark a student absent.** A missing register is a missing register — an
- * administrative gap owned by the faculty member, not an academic judgement about the
- * student. If this service wrote absences, a faculty member's forgetfulness would silently
- * damage a student's attendance percentage. It therefore only ever creates notifications.
- *
- * ## Why the whole pass is idempotent
- *
- * It runs every five minutes, and it also runs on boot — because a server that was down over
- * the weekend must still generate Monday's reminders. Both of those mean the same cycle will
- * execute many times over the same class. Idempotency comes from three places, in order of
- * increasing authority:
- *
- * 1. The reminder *stage* is a function of elapsed time, not of run count.
- * 2. Redis marks "this stage was dispatched" with a short TTL, so a run does not even attempt
- *    the write.
- * 3. The `dedupeKey` unique index refuses a duplicate even if Redis lost the marker.
- *
- * The third is the guarantee; the first two are optimisations. That ordering matters: with
- * Redis down the feature still cannot double-notify, it only becomes slightly more expensive.
- */
 
 export interface MonitoringRunResult {
   scanned: number;
@@ -60,7 +27,6 @@ export interface MonitoringRunResult {
 }
 
 export interface FacultyMonitoringSummary {
-  /** The classes for the requested day, with derived statuses. */
   classes: MonitoringClassRow[];
   counts: {
     total: number;
@@ -71,12 +37,6 @@ export interface FacultyMonitoringSummary {
     cancelled: number;
     awaitingSubmission: number;
   };
-  /**
-   * A deterministic sentence describing what needs attention.
-   *
-   * Computed here rather than in the browser so the faculty dashboard, the digest
-   * notification and any future assistant all describe the same situation identically.
-   */
   summary: string;
 }
 
@@ -94,27 +54,17 @@ export interface MonitoringClassRow {
   status: MonitoringStatus;
   state: "scheduled" | "cancelled" | "rescheduled";
   attendanceSessionId: string | null;
-  /** Where the action button goes; null when there is nothing to do. */
   actionHref: string | null;
   actionLabel: string | null;
 }
 
 export interface MonitoringService {
-  /** One monitoring pass. Safe to call at any frequency. */
   run(): Promise<MonitoringRunResult>;
-  /** The dashboard view for one faculty member over a date range. */
   facultySummary(
     facultyUserId: string,
     range: { from: string; to: string; status?: MonitoringStatus; courseOfferingId?: string; sectionId?: string },
   ): Promise<FacultyMonitoringSummary>;
-  /**
-   * Marks every outstanding reminder for an occurrence resolved.
-   *
-   * Called when attendance is submitted. Resolved notifications stay in the history — the
-   * brief is explicit that they must not be deleted — but they stop representing a task.
-   */
   resolveForOccurrence(occurrenceId: string): Promise<number>;
-  /** Resolves reminders for an occurrence whose session was submitted but not linked yet. */
   resolveForSession(sessionId: string): Promise<number>;
 }
 
@@ -148,19 +98,11 @@ export function createMonitoringService(deps: Deps): MonitoringService {
     }
   }
 
-  /** The institution's local "today" as a UTC-midnight date. */
   async function localToday(): Promise<Date> {
     const offset = await offsetMinutes();
     return dateOf(new Date(Date.now() + offset * 60_000).toISOString().slice(0, 10));
   }
 
-  /**
-   * Resolves reminder policy from settings, falling back to the documented defaults.
-   *
-   * A settings read failure must not stop the monitor: chasing faculty about unreported
-   * classes is more valuable than strict configuration fidelity, and the defaults are the
-   * documented policy.
-   */
   async function policyOf(): Promise<{
     graceMinutes: number;
     firstReminderMinutes: number;
@@ -191,28 +133,14 @@ export function createMonitoringService(deps: Deps): MonitoringService {
     }
   }
 
-  /**
-   * Builds the action destination for a reminder.
-   *
-   * The faculty attendance screen accepts `session` or `offering` as a query parameter, so
-   * the link opens the marking interface with the class already selected. That is the
-   * difference between a useful reminder and one that makes the recipient hunt for the class.
-   */
   function actionFor(occurrence: {
     id: string;
     sessionId: string | null;
     offeringId: string;
     date: string;
     period: string;
-    /** The institution's local date, so a closed window can be refused consistently. */
     today: string;
   }): { href: string | null; label: string | null } {
-    /**
-     * A register may only be written on the day of the class, up to 23:59 institution time.
-     * Offering a button for a closed day would produce a refusal the faculty member cannot
-     * act on, so the action is withdrawn here instead — the two rules live in one place
-     * (the attendance service owns the enforcement, this owns the affordance).
-     */
     if (occurrence.date !== occurrence.today) {
       return { href: null, label: null };
     }
@@ -230,28 +158,6 @@ export function createMonitoringService(deps: Deps): MonitoringService {
     return { href: `/faculty/attendance?${params.toString()}`, label: "Mark attendance" };
   }
 
-  /**
-   * Reads the occurrences that need attention, with their session state.
-   *
-   * The window is deliberately bounded to recent days. An occurrence from three weeks ago
-   * whose register was never submitted is still a real gap, but re-notifying it every five
-   * minutes forever would train faculty to ignore the bell. The daily digest is what surfaces
-   * the long tail.
-   */
-  /**
-   * The occurrences worth considering right now.
-   *
-   * ## Why the window is today only
-   *
-   * A register may only be written on the day of its class (see
-   * `assertWithinRecordingWindow`). An earlier day therefore cannot be acted on, and a
-   * reminder about it is pure noise — the recipient has no way to clear it. Restricting the
-   * pass to today also means the dashboard and the reminder always agree: both describe the
-   * classes the faculty member can still do something about.
-   *
-   * The parameter is retained so the window can be widened deliberately if the recording
-   * rule is ever relaxed.
-   */
   async function candidates(lookbackDays: number): Promise<
     Array<{
       occurrence: {
@@ -307,17 +213,10 @@ export function createMonitoringService(deps: Deps): MonitoringService {
     }));
   }
 
-  /** The deterministic dedupe key. This is what the unique index enforces. */
   function reminderKey(userId: string, occurrenceId: string, stage: string): string {
     return `attendance:${userId}:${occurrenceId}:${stage}`;
   }
 
-  /**
-   * Inserts a notification, treating a duplicate as success.
-   *
-   * The duplicate-key error is the *expected* outcome of a re-run, not a failure, so it is
-   * swallowed here rather than surfacing as an error in the monitoring log.
-   */
   async function insertNotification(document: Record<string, unknown>): Promise<boolean> {
     try {
       await NotificationModel.create(document);
@@ -348,25 +247,11 @@ export function createMonitoringService(deps: Deps): MonitoringService {
       const nowLocal = await localToday();
       const today = nowLocal;
 
-      /**
-       * Generate before scanning. A fresh deployment or a restart after a long outage must
-       * have occurrences to look at; without this the first pass after boot would find
-       * nothing and the whole weekend would be missed.
-       */
       const { generateOccurrences } = await import("../timetable/timetable.service.js").then(
         (module) => ({ generateOccurrences: createTimetableGenerator(deps) }),
       );
       const generated = await generateOccurrences(policy.horizonDays);
 
-      /**
-       * Settle reminders for days whose window has closed.
-       *
-       * A register can only be written on the day of its class, so a reminder about an
-       * earlier day can never be cleared by its recipient. Leaving it in the bell would put
-       * a permanent, unactionable "pending" in front of the faculty member and train them to
-       * ignore the notification feed — so it is resolved. The record is kept: the history
-       * still shows that a reminder was issued, it simply no longer represents a task.
-       */
       const staleBefore = await localToday();
       const staleOccurrences = await ClassOccurrenceModel.find(
         { scheduledDate: { $lt: staleBefore } },
@@ -381,15 +266,6 @@ export function createMonitoringService(deps: Deps): MonitoringService {
             occurrenceId: { $in: staleOccurrences.map((row) => new Types.ObjectId(toId(row._id))) },
             resolvedAt: null,
           },
-          /**
-           * `read` is set as well as `resolvedAt`, and only here.
-           *
-           * `read` and `resolvedAt` are normally independent — a faculty member may have
-           * read a reminder and not acted, or acted without reading. But a reminder for a
-           * day whose window has closed is closed for the reader too: nobody can clear it,
-           * so leaving it unread would put a permanent badge on the bell claiming there is
-           * work outstanding. That is the one case where the two coincide.
-           */
           { $set: { resolvedAt: now, read: true, readAt: now } },
         );
         resolved += settled.modifiedCount ?? 0;
@@ -399,7 +275,6 @@ export function createMonitoringService(deps: Deps): MonitoringService {
       const db = deps.mongo.connection.db;
       if (!db) throw new Error("Mongo connection is not ready");
 
-      // Labels for the notification bodies, resolved once for the whole batch.
       const courseIds = [...new Set(rows.map((row) => toId(row.occurrence.courseId)))];
       const sectionIds = [...new Set(rows.map((row) => toId(row.occurrence.sectionId)))];
       const courses = await db
@@ -436,12 +311,6 @@ export function createMonitoringService(deps: Deps): MonitoringService {
 
         const status = deriveMonitoringStatus(monitoringInput);
 
-        /**
-         * A submitted register resolves every outstanding reminder for that class. This is
-         * the "faculty submits attendance after receiving a reminder" requirement, and it is
-         * handled here as well as at submission time so a submission made while the monitor
-         * was down still settles on the next pass.
-         */
         if (status === "submitted") {
           const update = await NotificationModel.updateMany(
             { occurrenceId: new Types.ObjectId(occurrenceId), resolvedAt: null },
@@ -451,8 +320,6 @@ export function createMonitoringService(deps: Deps): MonitoringService {
           continue;
         }
 
-        // A cancellation stops reminders without resolving them as "done": the class did not
-        // happen, so the task never existed rather than being completed.
         if (status === "cancelled" || status === "rescheduled") continue;
 
         if (isOutstanding(status)) {
@@ -543,13 +410,6 @@ export function createMonitoringService(deps: Deps): MonitoringService {
         if (inserted) remindersSent += 1;
       }
 
-      /**
-       * The daily digest.
-       *
-       * One notification per faculty member listing everything still outstanding, rather
-       * than one per class. The brief asks for this and the reason is obvious from the
-       * receiving end: eight separate "pending" pings at 6pm is noise, one list is a to-do.
-       */
       let digestsSent = 0;
       for (const [userId, outstanding] of outstandingByFaculty) {
         const lastSummary = await NotificationModel.findOne(
@@ -605,11 +465,6 @@ export function createMonitoringService(deps: Deps): MonitoringService {
         }
       }
 
-      /**
-       * The unread badge changed for every recipient, so the whole notification group is
-       * invalidated once. Per-recipient invalidation would be one round trip per reminder,
-       * which is what made the first version of this pass too slow to run synchronously.
-       */
       if (remindersSent > 0 || digestsSent > 0) {
         await deps.cache.invalidate({ groups: [CACHE_GROUPS.notifications] }).catch(() => undefined);
       }
@@ -769,14 +624,6 @@ export function createMonitoringService(deps: Deps): MonitoringService {
   };
 }
 
-/**
- * A lazily-constructed occurrence generator.
- *
- * Defined here rather than imported directly because the timetable service depends on the
- * monitoring service (for status derivation) in the other direction; importing the whole
- * service at module scope would make the two modules a cycle. The dynamic import inside
- * `run()` resolves it at call time.
- */
 function createTimetableGenerator(deps: Deps): (horizonDays: number) => Promise<{ created: number }> {
   return async (horizonDays: number) => {
     const { createTimetableService } = await import("../timetable/timetable.service.js");
@@ -784,31 +631,6 @@ function createTimetableGenerator(deps: Deps): (horizonDays: number) => Promise<
   };
 }
 
-/**
- * The deterministic sentence behind the "smart summary".
- *
- * No model is called here. The brief asks for ordinary pending-attendance messages to be
- * deterministic and templated, and an assistant that says "you have two pending submissions"
- * is doing arithmetic, not reasoning. An LLM adds value only when asked to *prioritise* or
- * *summarise a pattern*, which is a separate, optional path.
- */
-/**
- * The deterministic sentence behind the "smart summary".
- *
- * ## Why this is a template and not a model call
- *
- * It answers arithmetic — how many classes, how many registers still owed — and a template
- * answers arithmetic exactly. An LLM would add latency, a dependency and the possibility of
- * stating a number that is not true, in exchange for nothing. Prioritisation across a week,
- * or noticing that one subject is *always* late, is where a model would earn its place; that
- * is a separate, optional path.
- *
- * ## What it describes
- *
- * The day, in the order the reader cares about: how many classes there are, how many are
- * still owed, and which ones. A day with nothing outstanding says so plainly rather than
- * showing a zero.
- */
 function buildSummary(
   counts: {
     pending: number;
@@ -832,11 +654,6 @@ function buildSummary(
   const owed = counts.pending + counts.drafts;
   const classNoun = scheduled === 1 ? "class" : "classes";
 
-  /**
-   * A register is only owed once its class has finished. Counting a 3pm class at 10am as
-   * "pending" would make the dashboard read as a failure all morning, so upcoming classes
-   * are reported separately.
-   */
   if (owed === 0 && counts.awaitingSubmission === 0) {
     const remaining = counts.upcoming;
     if (remaining > 0) {

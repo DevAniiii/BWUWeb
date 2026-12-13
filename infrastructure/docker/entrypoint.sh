@@ -1,26 +1,4 @@
 #!/bin/sh
-#
-# ams-entrypoint — resolve "<VAR>_FILE" secrets into their environment variable,
-# then exec the image's command.
-#
-# Docker secrets (Compose `secrets:`, Swarm secrets, Kubernetes CSI volumes) are
-# files, not environment variables. The applications read environment variables
-# only, so the translation happens once, here, instead of being duplicated in
-# every process.
-#
-# Behaviour:
-#   * `<VAR>_FILE` is only read when `<VAR>` is empty; when both are set the
-#     environment wins and a warning is printed.
-#   * A missing file is fatal: silently starting without a secret would be worse
-#     than refusing to start.
-#   * Variables handled by default: SESSION_SECRET, MONGODB_URI,
-#     MONGODB_ADMIN_URI, REDIS_URL, REDIS_PASSWORD, REDIS_USERNAME,
-#     CORS_ORIGINS, API_ORIGIN, MONGO_INITDB_ROOT_USERNAME,
-#     MONGO_INITDB_ROOT_PASSWORD. Additional names can be listed in
-#     AMS_SECRET_VARS (space separated).
-#
-# Written for POSIX sh (dash and busybox ash both run it) so the same file works
-# in the Debian- and Alpine-based images.
 
 set -eu
 

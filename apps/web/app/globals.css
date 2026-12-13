@@ -1,37 +1,13 @@
 @import "tailwindcss" source(none);
 
-/**
- * Tailwind CSS v4, configured entirely in CSS.
- *
- * Source detection is switched off (`source(none)`) and the three directories
- * that can contain class names are declared explicitly. Automatic detection
- * would start at the repository root and also scan `legacy/` — the previous
- * portal, which is kept only for reference — and would emit a large amount of
- * CSS for classes this application never renders. The UI package is listed
- * because Tailwind must see the class strings inside `@ams/ui`.
- */
 @source "../app";
 @source "../components";
 @source "../lib";
 @source "../hooks";
 @source "../../../packages/ui/src";
 
-/* Dark mode is class-based, driven by the pre-paint script in `app/layout.tsx`. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/**
- * Design tokens.
- *
- * The product is an administrative tool, so the palette is paper-like and almost
- * colourless: a very slightly warm off-white page, white panels, hairline rules.
- * Exactly one institutional accent (a desaturated oxblood) is allowed, and it is
- * reserved for the active navigation indicator, primary buttons, focus rings and
- * links. Status colours are semantic and are always paired with a glyph and a
- * text label in the components that use them, never used alone.
- *
- * No gradients, no glass, no glow. Elevation is expressed with borders; a shadow
- * appears only on an overlay (dialog, menu, popover, toast).
- */
 :root {
   color-scheme: light;
 
@@ -51,10 +27,8 @@
   --status-warning: #8a5d0d;
   --status-short: #a3323c;
   --status-neutral: #6b6862;
-  /* Text colour for a solid `--status-short` fill (danger buttons). */
   --danger-foreground: #ffffff;
 
-  /* Spacing scale, referenced by hand-written CSS and print rules. */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -80,7 +54,6 @@
   --muted-foreground: #a3a19c;
   --border: rgb(236 236 235 / 0.11);
   --border-strong: rgb(236 236 235 / 0.26);
-  /* A lightened oxblood: the light-theme accent fails contrast on a dark page. */
   --accent: #b5676f;
   --accent-foreground: #181011;
   --ring: #b5676f;
@@ -93,12 +66,6 @@
   --danger-foreground: #180d0e;
 }
 
-/**
- * `@theme inline` maps the tokens above onto Tailwind's namespaces. `inline`
- * keeps the generated utilities pointing at `var(--background)` rather than at a
- * copy taken at build time, which is what makes the `.dark` overrides work
- * without a second set of utilities.
- */
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
@@ -120,7 +87,6 @@
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", "Menlo", monospace;
 
-  /* Typography. Nothing exceeds 20px except the single page title at 21px. */
   --text-2xs: 11px;
   --text-2xs--line-height: 15px;
   --text-xs: 12px;
@@ -138,8 +104,6 @@
   --text-title: 21px;
   --text-title--line-height: 28px;
 
-  /* Radii. Nothing in the product is rounder than 6px, except avatars and the
-     switch thumb, which are circles by nature. */
   --radius-sm: 4px;
   --radius-md: 6px;
 
@@ -151,9 +115,6 @@
   --animate-pulse-soft: pulse-soft 1.8s ease-in-out infinite;
 }
 
-/* Motion is functional only: a 120ms hover/focus transition, a 150ms overlay
-   fade, and a slow skeleton pulse. All are switched off under
-   `prefers-reduced-motion` both here and per-utility. */
 @keyframes overlay-in {
   from {
     opacity: 0;
@@ -196,8 +157,6 @@
 }
 
 @layer base {
-  /* Tailwind v4 does not set a default border colour, and the product's
-     hairline treatment depends on there being one. */
   *,
   ::before,
   ::after {
@@ -224,18 +183,11 @@
     color: var(--foreground);
   }
 
-  /**
-   * One focus treatment for the whole product, defined once. Components do not
-   * each invent a ring, which is why focus is visible on every control including
-   * the ones added later by the faculty and administrator portals.
-   */
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 
-  /* Identifiers and figures — enrolment numbers, course codes, marks,
-     percentages — are monospace with tabular figures so columns align. */
   .font-mono,
   code,
   kbd,
@@ -254,8 +206,6 @@
     text-wrap: balance;
   }
 
-  /* 600 is reserved for the page title, so headings never rely on weight alone
-     to establish hierarchy: they rely on position and size. */
   [data-page-title] {
     font-weight: 600;
   }
@@ -273,7 +223,6 @@
     color: var(--muted-foreground);
   }
 
-  /* Native number spinners duplicate the field's own affordances. */
   input[type="number"]::-webkit-outer-spin-button,
   input[type="number"]::-webkit-inner-spin-button {
     -webkit-appearance: none;
@@ -297,16 +246,6 @@
   }
 }
 
-/**
- * Printable attendance and marks views.
- *
- * Students and faculty print these pages, so the print stylesheet is part of the
- * product rather than an afterthought: navigation and toolbars disappear, the
- * palette collapses to black on white (a tinted status chip prints as an
- * unreadable grey block), and table headers repeat on every page. The status
- * *glyphs* survive because they are inline SVG, which is why status is never
- * conveyed by colour alone.
- */
 @media print {
   @page {
     margin: 14mm;

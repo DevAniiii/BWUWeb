@@ -24,49 +24,6 @@ import {
 } from "./table.js";
 import { cn } from "./lib/cn.js";
 
-/**
- * DataTable — the one table shell every list screen uses.
- *
- * ## Engine decision
- *
- * Built on **TanStack Table v9**, as ADR 0012 requires, and verified against the
- * installed declarations in `node_modules/@tanstack/table-core/dist` and
- * `@tanstack/react-table/dist`:
- *
- *  - `useTable(options, selector?)` from `@tanstack/react-table`;
- *  - `stockFeatures`, re-exported from `@tanstack/react-table` via
- *    `export * from "@tanstack/table-core"`;
- *  - `table.getHeaderGroups()` and `table.getRowModel().rows` from the core
- *    headers and row-model features;
- *  - `<table.FlexRender header={header} />` / `<table.FlexRender cell={cell} />`
- *    instead of calling `flexRender` by hand.
- *
- * It is used in **server-side mode**: the API paginates, sorts and filters, and
- * `stockFeatures` is registered without any row-model slot (`sortedRowModel`,
- * `filteredRowModel`, `paginatedRowModel`), so the engine physically cannot sort
- * or slice the current page locally. That is deliberate. ADR 0012 records why:
- * the client never holds the whole collection, so a locally sorted page would
- * disagree with the server's ordering and change when the user pages.
- *
- * What the engine still buys us is the column model: one definition per column
- * carries the header, the cell renderer, and the alignment/format metadata, and
- * the table body renders from that model. When the faculty and administrator
- * portals add selection, column visibility and inline editing, those features
- * attach here rather than being re-implemented per screen.
- *
- * ## Stability requirement
- *
- * `columns` must be referentially stable — a module-level constant or `useMemo`.
- * TanStack Table v9 reprocesses its models when the options object identity
- * changes, so an inline `columns={[...]}` rebuilds them on every render.
- *
- * ## Meta
- *
- * Cell alignment and formatting are declared through `columnDef.meta`:
- * `{ numeric?: boolean; mono?: boolean; className?: string }`. It is read with a
- * local cast rather than a module augmentation so the UI package does not need to
- * know about the application's meta shape.
- */
 
 export interface ColumnMetaOptions {
   readonly numeric?: boolean;
@@ -81,9 +38,7 @@ function metaOf(columnDef: { meta?: unknown }): ColumnMetaOptions {
 export interface DataTableProps<TData extends RowData> {
   readonly columns: ReadonlyArray<ColumnDef<typeof stockFeatures, TData>>;
   readonly data: readonly TData[];
-  /** Stable row key; required when the page can change under the user. */
   readonly getRowId?: (row: TData, index: number) => string;
-  /** Describes the table for assistive technology; rendered visibly too. */
   readonly caption: string;
   readonly isLoading?: boolean;
   readonly isFetching?: boolean;
@@ -95,7 +50,6 @@ export interface DataTableProps<TData extends RowData> {
   readonly skeletonRows?: number;
   readonly density?: TableDensity;
   readonly className?: string;
-  /** Right-aligned trailing cell renderer, typically row actions. */
   readonly rowActions?: (row: TData) => ReactNode;
   readonly interactiveRows?: boolean;
 }

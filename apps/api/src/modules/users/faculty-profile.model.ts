@@ -2,23 +2,6 @@ import { Schema, model, type HydratedDocument, type Types } from "mongoose";
 
 import { COLLECTIONS, actorFields, baseSchemaOptions } from "../../infra/db/schema-conventions.js";
 
-/**
- * Faculty profile.
- *
- * Mirrors `student_profiles`: the account document owns credentials, this document
- * owns the employment facts. A faculty member's department is required because
- * every assignment check, roster query and report is scoped by department first;
- * an unplaced faculty member would be invisible to those queries and therefore
- * silently unable to teach anything.
- *
- * `employeeCode` is stored upper-cased for the same reason as the student
- * enrolment number — it is a sign-in identifier, so it must have exactly one
- * spelling and be reachable through a plain equality match on its unique index.
- *
- * The document interface is explicit for the reason given in
- * `student-profile.model.ts`: inferring the type through a widened `SchemaOptions`
- * value collapses it to `{}`.
- */
 
 export const FACULTY_PROFILE_STATUSES = ["active", "archived"] as const;
 export type FacultyProfileStatus = (typeof FACULTY_PROFILE_STATUSES)[number];

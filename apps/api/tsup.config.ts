@@ -1,15 +1,14 @@
 import { defineConfig } from "tsup";
 
-/**
- * The API is bundled rather than compiled file-by-file.
- *
- * `@ams/contracts` and `@ams/domain` ship TypeScript sources (no build step), so
- * they must be inlined into the artefact — hence `noExternal`. Everything else
- * stays external and is resolved from `node_modules` at runtime, which keeps the
- * bundle small and avoids duplicating native modules such as `@node-rs/argon2`.
- */
 export default defineConfig({
-  entry: { main: "src/main.ts" },
+  /**
+   * Two entry points.
+   *
+   * `main` is the long-running process used by Render, Railway or a local shell. `serverless`
+   * is the same application packaged for a function runtime, where the platform owns the
+   * socket and no process outlives the request.
+   */
+  entry: { main: "src/main.ts", serverless: "src/serverless.ts" },
   format: ["esm"],
   target: "node22",
   platform: "node",

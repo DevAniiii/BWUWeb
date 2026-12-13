@@ -37,26 +37,6 @@ import {
   type CorrectionRequestFields,
 } from "./correction-request.model.js";
 
-/**
- * Correction requests.
- *
- * The whole point of the module is that an approval is *applied* atomically with
- * the decision that authorised it. So an approval runs inside one transaction that:
- *
- *   1. updates `attendance_records` (or `assessment_results`, plus an
- *      `assessment_result_revisions` row) with a `version` bump and the correction
- *      counters the UI surfaces;
- *   2. marks the request approved, recording who decided and when;
- *   3. writes the audit entry.
- *
- * Either all three land or none do. A mark cannot change without a recorded
- * decision, and a request cannot read "approved" without the change having been
- * applied — which is what an investigation needs to be able to rely on.
- *
- * Cache invalidation happens **after** the transaction commits. Invalidating first
- * would open a window in which a fresh read repopulates the cache with the old
- * value, and the invalidation would then be lost.
- */
 
 const CORRECTION_RESOURCE = "correction_request";
 
@@ -88,7 +68,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
     return new Types.ObjectId(value);
   }
 
-  /** ObjectId for a value the caller has already established exists. */
   function requireOid(value: string | null | undefined, label: string): Types.ObjectId {
     const parsed = oid(value);
     if (!parsed) throw notFound(label, value ?? "");
@@ -103,14 +82,7 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
     return hasPermission(principal.permissions, "correction:review");
   }
 
-  // ————————————————————————————— resource access —————————————————————————————
 
-  /**
-   * Reads the underlying record and the academic context a reviewer needs.
-   *
-   * Both reads are point lookups on a primary key; nothing here scales with the
-   * number of requests on a page.
-   */
   async function loadResource(input: {
     readonly resourceType: "attendance_record" | "assessment_result";
     readonly resourceId: string;
@@ -172,13 +144,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
     };
   }
 
-  /**
-   * Validates the proposed value against the resource's own rules.
-   *
-   * The attendance and result status vocabularies are different — "late" is not a
-   * result outcome and "not_submitted" is not an attendance mark — so a single
-   * shared enum would let a request propose a value the target cannot store.
-   */
   function validateProposal(
     resourceType: "attendance_record" | "assessment_result",
     proposed: { status: string; marks: number | null },
@@ -211,7 +176,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
         },
       ]);
     }
-    // Reuse the domain rule rather than restating the maximum check here.
     const problem = validateMark(
       proposed.marks,
       maxMarks ?? Number.POSITIVE_INFINITY,
@@ -224,12 +188,7 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
     }
   }
 
-  // ————————————————————————————— serialisation —————————————————————————————
 
-  /**
-   * Batched context for a page of requests: student identities, offering labels and
-   * the two actor references. At most five queries regardless of page size.
-   */
   async function serialiseMany(rows: readonly CorrectionRow[]): Promise<CorrectionRequestDto[]> {
     if (rows.length === 0) return [];
     const { connection } = deps.mongo;
@@ -245,7 +204,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
     const offeringIds = [...new Set(rows.map((row) => toId(row.courseOfferingId)))];
 
     const [profiles, users, offerings] = await Promise.all([
-      // Index: `student_profiles.userId` unique.
       connection
         .collection(COLLECTIONS.studentProfiles)
         .find(
@@ -253,7 +211,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
           { projection: { userId: 1, fullName: 1, enrollmentNumber: 1 } },
         )
         .toArray(),
-      // Index: `users._id` primary key.
       connection
         .collection(COLLECTIONS.users)
         .find(
@@ -261,7 +218,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
           { projection: { name: 1, email: 1 } },
         )
         .toArray(),
-      // Index: `course_offerings._id` primary key.
       connection
         .collection(COLLECTIONS.courseOfferings)
         .find(
@@ -275,7 +231,7 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
       .map((offering) => oid(toId(offering["courseId"])))
       .filter((value): value is Types.ObjectId => value !== null);
     const courses = courseIds.length
-      ? // Index: `courses._id` primary key; `code` is unique.
+      ?
         await connection
           .collection(COLLECTIONS.courses)
           .find({ _id: { $in: courseIds } }, { projection: { code: 1, title: 1 } })
@@ -334,12 +290,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
     return dto;
   }
 
-  /**
-   * Invalidates every cached figure an applied correction can change.
-   *
-   * The group bumps are the safety net; the domains make the common case precise so
-   * one corrected mark does not discard the whole institution's attendance cache.
-   */
   async function invalidateAfterChange(input: {
     studentUserId: string;
     courseOfferingId: string;
@@ -366,7 +316,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
     });
   }
 
-  // ————————————————————————————— operations —————————————————————————————
 
   async function request(
     input: CreateCorrectionRequest,
@@ -375,9 +324,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
     const resource = await loadResource(input);
     validateProposal(input.resourceType, input.proposedValue, resource.maxMarks);
 
-    // Second authorisation layer: a student may ask about their own record; anyone
-    // else must be an active instructor on the offering (or hold the review
-    // capability, which administrators do).
     if (principal.userId !== resource.studentUserId) {
       await assertInstructorScope(deps, principal, resource.courseOfferingId, {
         allowAnyPermission: "correction:review",
@@ -419,7 +365,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
       return loadDto(created._id);
     } catch (error) {
       if (isDuplicateKeyError(error)) {
-        // The partial unique index refused a second open request for this record.
         throw conflict("There is already a pending correction request for this record");
       }
       throw error;
@@ -438,11 +383,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
     if (query.pendingOnly) filter["status"] = "pending";
     if (query.resourceType) filter["resourceType"] = query.resourceType;
 
-    /**
-     * The visibility rule is expressed in the query, never in the mapper. Filtering
-     * after loading would make the total wrong and, worse, would mean an unauthorised
-     * document had already been read out of the database.
-     */
     const isReviewer = canReview(principal) && !query.mine;
     if (isReviewer) {
       if (query.requestedByUserId) filter["requestedByUserId"] = oid(query.requestedByUserId);
@@ -456,8 +396,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
         : query.sortBy === "status"
           ? "status"
           : "requestedAt";
-    // Index: `{ status: 1, requestedAt: -1 }` for the inbox, otherwise
-    // `{ requestedByUserId: 1, requestedAt: -1 }` for the requester's own list.
     const sort: Record<string, 1 | -1> = { [sortField]: query.sortDir === "asc" ? 1 : -1, _id: -1 };
 
     const [rows, total] = await Promise.all([
@@ -485,12 +423,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
     }
 
     const now = new Date();
-    /**
-     * The authenticated reviewer. `oid()` returns `ObjectId | null` for the general case,
-     * but this path always has a principal — the non-null assertion is expressed as a
-     * guard so a future refactor that removes `authenticate` fails loudly instead of
-     * writing a null actor into the audit trail.
-     */
     const reviewerId = oid(principal.userId);
     if (!reviewerId) throw notFound("Reviewer");
 
@@ -573,15 +505,11 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
                 correctedByUserId: reviewerId,
                 correctionReason: existing.reason,
               },
-              // `version` is the optimistic-concurrency counter clients echo back;
-              // a correction must invalidate any grid loaded before it.
               $inc: { correctionCount: 1, version: 1 },
             },
             sessionOption,
           );
 
-          // The session carries a denormalised count snapshot for list screens; a
-          // correction that changed the mark would otherwise leave the badge stale.
           const buckets = await AttendanceRecordModel.aggregate<{ _id: string; count: number }>([
             { $match: { sessionId: record.sessionId } },
             { $group: { _id: "$status", count: { $sum: 1 } } },
@@ -632,15 +560,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
             sessionOption,
           );
 
-          /**
-           * An academic record, not a governance log: this survives whatever happens to
-           * the audit log's retention window, which is why it is written here as well.
-           *
-           * The payload is declared as the model's field type rather than inferred,
-           * because a field named `at` collides with `Array.prototype.at` when
-           * TypeScript infers the type of an inline array literal — producing a
-           * misleading overload error rather than a real one.
-           */
           const revision: AssessmentRevisionFields = {
             resultId: new Types.ObjectId(toId(existing.resourceId)),
             assessmentId: new Types.ObjectId(toId(result.assessmentId)),
@@ -655,16 +574,11 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
             wasPublished: result.publishedAt !== null,
             at: now,
           };
-          // A null session means "run without a transaction"; Mongoose expects
-          // `undefined` for that, and its overload rejects null outright.
           await AssessmentRevisionModel.create(
             [revision],
             sessionOption.session ? sessionOption : undefined,
           );
 
-          // Regenerating `resultsVersion` invalidates any marks grid a faculty member
-          // loaded before this correction, so the next save cannot silently overwrite
-          // the corrected value.
           if (definition) {
             await AssessmentDefinitionModel.updateOne(
               { _id: result.assessmentId },
@@ -688,7 +602,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
           sessionOption,
         );
 
-        // Audit inside the transaction: the decision and the change commit together.
         await deps.audit.record({
           action: "correction.approved",
           resourceType: CORRECTION_RESOURCE,
@@ -727,8 +640,6 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
     if (existing.status !== "pending") {
       throw invalidStateTransition(`This request has already been ${existing.status}`);
     }
-    // Only the person who raised it may withdraw it; a reviewer rejects instead, so
-    // that the decision is recorded against their name.
     if (toId(existing.requestedByUserId) !== principal.userId && !canReview(principal)) {
       throw scopeDenied();
     }
@@ -757,5 +668,4 @@ export function createCorrectionsService(deps: Deps): CorrectionsService {
   return { request, list, review, withdraw };
 }
 
-/** Re-exported so the route module builds pagination metadata identically. */
 export { buildPaginationMeta };

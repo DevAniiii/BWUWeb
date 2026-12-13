@@ -21,18 +21,6 @@ import {
 
 import type { NavIconName } from "@/lib/navigation";
 
-/**
- * Resolves a navigation icon by name.
- *
- * The icon cannot be passed as a component reference from the shell layout, because that
- * layout is a Server Component and a function cannot be serialised across the
- * server/client boundary — Next rejects it with "Functions cannot be passed directly to
- * Client Components". A name is a string, so it crosses cleanly, and the mapping lives
- * here next to the components it imports.
- *
- * The icon is always `aria-hidden`: every navigation item already has a visible text
- * label, so announcing the icon as well would duplicate it for a screen-reader user.
- */
 const ICONS = {
   gauge: Gauge,
   "clipboard-check": ClipboardCheck,

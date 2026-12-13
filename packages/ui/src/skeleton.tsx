@@ -1,19 +1,10 @@
 import { cn } from "./lib/cn.js";
 
-/**
- * Skeleton.
- *
- * A single, slow opacity pulse — no shimmer, no sweep. A moving highlight across
- * a page of placeholder rows is visually noisy in a tool that is open all day,
- * and it is the kind of animation that triggers vestibular discomfort. The pulse
- * is disabled entirely under `prefers-reduced-motion`.
- */
 export function Skeleton({
   className,
   width,
 }: {
   readonly className?: string;
-  /** Convenience for a fixed width; otherwise use `className`. */
   readonly width?: string;
 }) {
   return (
@@ -28,7 +19,6 @@ export function Skeleton({
   );
 }
 
-/** A stack of skeleton lines for prose blocks. */
 export function SkeletonText({
   lines = 3,
   className,

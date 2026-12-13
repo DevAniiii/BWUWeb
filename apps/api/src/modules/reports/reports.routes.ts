@@ -13,14 +13,6 @@ import { sendSuccess } from "../../infra/http/respond.js";
 import { getRequestId } from "../../infra/http/request-context.js";
 import { createReportsService } from "./reports.service.js";
 
-/**
- * Academic reporting and export.
- *
- * Two response shapes live here and they are deliberately different: a report is JSON
- * consumed by a table, while an export is a CSV download. The export endpoint sets
- * `Content-Disposition` and `no-store` explicitly, because a CSV of personal academic
- * data must never be written to a shared browser cache or a proxy.
- */
 export function createReportsRouter(deps: Deps): Router {
   const router = Router();
   const reports = createReportsService(deps);
@@ -59,13 +51,6 @@ export function createReportsRouter(deps: Deps): Router {
     },
   );
 
-  /**
-   * The shortage list.
-   *
-   * Served as a paginated envelope even though the service computes the full ordered
-   * set, because `total` is what the UI needs to show "142 students below the
-   * requirement" without loading all of them.
-   */
   router.get(
     "/reports/attendance/shortages",
     deps.authenticate,
@@ -115,7 +100,6 @@ export function createReportsRouter(deps: Deps): Router {
           const principal = principalOf(request);
           const result = await reports.exportDataset(input, principal);
 
-          // Exporting academic records is itself an auditable act.
           await deps.audit.record({
             action: "data.exported",
             resourceType: "Export",
@@ -132,8 +116,6 @@ export function createReportsRouter(deps: Deps): Router {
           });
 
           response.setHeader("Content-Type", "text/csv; charset=utf-8");
-          // The filename has already been sanitised by `safeFileName`, so it cannot
-          // carry a quote or newline into the header.
           response.setHeader(
             "Content-Disposition",
             `attachment; filename="${result.fileName}"`,

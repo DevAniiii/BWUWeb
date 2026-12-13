@@ -1,16 +1,6 @@
 import { withTimeout, type AmRedisClient } from "../redis/client.js";
 import type { KeyValueStore } from "./store.js";
 
-/**
- * Redis-backed store.
- *
- * Every command is wrapped in a hard timeout. A Redis that accepts TCP
- * connections but stops replying is a realistic failure mode (an overloaded
- * instance, a network partition mid-request), and without a timeout the API would
- * hold request sockets open until the client gave up. On any failure the store
- * reports itself unavailable, which is what switches the application into its
- * documented degraded behaviour.
- */
 export class RedisStore implements KeyValueStore {
   public readonly kind = "redis" as const;
   private availableFlag = false;
@@ -50,8 +40,6 @@ export class RedisStore implements KeyValueStore {
       await this.run("set", () => this.client.set(key, value));
       return;
     }
-    // `PX` with a rounded-up millisecond value avoids the "TTL 0 means persist"
-    // trap that a floor of a fractional second would introduce.
     const ttlMs = Math.max(1, Math.ceil(ttlSeconds * 1000));
     await this.run("set-ex", () => this.client.set(key, value, { PX: ttlMs }));
   }
@@ -95,14 +83,6 @@ export class RedisStore implements KeyValueStore {
     return value === null ? null : String(value);
   }
 
-  /**
-   * SCAN-based prefix delete.
-   *
-   * `SCAN` is used rather than `KEYS` because `KEYS` blocks the server for the
-   * duration of a full keyspace walk. The cursor count and total key budget are
-   * both bounded, and hitting the budget is reported by the caller as a warning
-   * rather than silently truncating.
-   */
   async deleteByPrefix(prefix: string, maxKeys = 10_000): Promise<number> {
     let cursor = "0";
     let deleted = 0;

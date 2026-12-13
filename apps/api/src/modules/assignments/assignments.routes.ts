@@ -20,13 +20,6 @@ import {
 import { principalOf, type Deps } from "../module-deps.js";
 import { createAssignmentsService, type AssignmentsService } from "./assignments.service.js";
 
-/**
- * Faculty assignment routes.
- *
- * `POST /:id/end` is modelled as an action rather than a DELETE because an
- * assignment is closed with a reason and an effective date, not removed: the
- * history is what makes a mid-term change of instructor explainable.
- */
 
 const handle =
   (fn: (req: Request, res: Response) => Promise<void>): RequestHandler =>

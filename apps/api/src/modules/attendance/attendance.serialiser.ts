@@ -14,17 +14,7 @@ import { applyPolicy, EMPTY_TALLY, type AttendanceTally } from "@ams/domain";
 
 import { toCalendarDate, toId, toIso, toUserRef } from "../../infra/serialisation.js";
 
-/**
- * Document → DTO mapping for attendance.
- *
- * DTOs are the only representation that crosses the network, so nothing here
- * spreads a document: every field is named, and fields the contract does not
- * declare (Mongoose internals, denormalised foreign keys, actor stamps) cannot
- * leak by accident when the schema grows. Dates are converted with the shared
- * `toIso` helper so the TypeScript type and the bytes on the wire agree.
- */
 
-/** The offering labels every session DTO embeds. */
 export interface AttendanceOfferingLabels {
   readonly id: string;
   readonly courseCode: string;
@@ -33,7 +23,6 @@ export interface AttendanceOfferingLabels {
   readonly termName: string;
 }
 
-/** Structural view of a session document, so lean rows and hydrated docs both fit. */
 export interface AttendanceSessionSource {
   readonly _id: unknown;
   readonly courseOfferingId: unknown;
@@ -55,7 +44,6 @@ export interface AttendanceSessionSource {
 
 export interface AttendanceSessionDtoContext {
   readonly offering: AttendanceOfferingLabels;
-  /** Populated `User` document for `markedByUserId`, when it was resolved. */
   readonly markedBy?: unknown;
   readonly cancelledBy?: unknown;
   readonly isLocked: boolean;
@@ -70,7 +58,6 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-/** Contract-shaped counts, defaulting a missing snapshot to zeroes. */
 export function toAttendanceCounts(value: Partial<AttendanceCounts> | null | undefined): AttendanceCounts {
   return {
     total: count(value?.total),
@@ -134,13 +121,6 @@ export interface AttendanceRecordDtoContext {
   readonly correctedBy?: unknown;
 }
 
-/**
- * Whether a mark is credited as attendance under the active policy.
- *
- * The arithmetic is delegated to `@ams/domain` with a single-mark tally rather
- * than re-expressed here, so a policy change cannot make the badge disagree with
- * the percentage on the same screen.
- */
 export function countsAsAttended(status: AttendanceStatus, policy: AttendancePolicy): boolean {
   const tally: AttendanceTally = { ...EMPTY_TALLY, [status]: 1 };
   return applyPolicy(tally, policy).attended === 1;
@@ -170,7 +150,6 @@ export function toAttendanceRecordDto(
   };
 }
 
-/** One roster row: the enrolled student plus whatever is already recorded. */
 export interface SessionRosterEntrySource {
   readonly enrolmentId: unknown;
   readonly studentUserId: unknown;
@@ -208,7 +187,6 @@ export function toAttendanceSessionDetail(
   return { session, roster: [...roster], policy };
 }
 
-/** A history row: a session, optionally joined to this student's mark. */
 export interface AttendanceHistoryEntrySource {
   readonly sessionId: unknown;
   readonly date: Date | string | null;
@@ -244,7 +222,6 @@ export function toAttendanceHistoryEntry(
       courseCode: source.offering.courseCode,
       courseTitle: source.offering.courseTitle,
     },
-    /** Null for a cancelled session, where no per-student mark exists. */
     status: record?.status ? (record.status as AttendanceStatus) : null,
     corrected: record?.correctedAt != null,
     correctionReason: text(record?.correctionReason),

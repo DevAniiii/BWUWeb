@@ -1,38 +1,4 @@
 #!/usr/bin/env bash
-#
-# verify-backup.sh — prove that a backup can actually be restored.
-#
-# An archive that has never been restored is a hope, not a backup. This script
-# restores the newest snapshot into the scratch database
-# "<MONGODB_DB_NAME>_restorecheck", counts the documents in the restored
-# collections, prints the result, and then drops the scratch database so the
-# check can run repeatedly against a live deployment.
-#
-# Usage:
-#   verify-backup.sh [--archive FILE | --latest] [--keep] [--help]
-#
-# Configuration (environment, also read from .env and
-# infrastructure/docker/.env when present):
-#   MONGODB_URI               Connection string used when no admin URI is set.
-#   MONGODB_ADMIN_URI         Privileged connection string. The scratch database
-#                             has to be created and dropped, so an account with
-#                             cluster-wide rights (the Compose root user) is
-#                             normally required.
-#   MONGO_INITDB_ROOT_USERNAME / MONGO_INITDB_ROOT_PASSWORD
-#                             Used to build an admin URI when MONGODB_ADMIN_URI
-#                             is not supplied.
-#   MONGODB_DB_NAME           Base name of the scratch database
-#                             (default: from the URI, else bwu_ams).
-#   BACKUP_DIR                Where --latest looks for archives.
-#   VERIFY_DB_SUFFIX          Scratch database suffix (default: _restorecheck).
-#   VERIFY_COLLECTIONS        Comma-separated collections to count (default:
-#                             every collection found in the restored database).
-#   KEEP_VERIFY_DB=1          Do not drop the scratch database (same as --keep).
-#   MONGO_TOOL_MODE           auto (default) | local | docker.
-#
-# Exit status: 0 the archive restored and contained documents, 1 verification
-# failed, 2 usage error.
-#
 set -euo pipefail
 
 SCRIPT_NAME="${0##*/}"
@@ -133,9 +99,6 @@ percent_encode() {
   printf '%s' "$out"
 }
 
-# strip_database_from_uri URI — drop the /database path. The namespace mapping
-# used here (--nsFrom/--nsTo) is incompatible with a default database in the
-# connection string, and mongosh selects the database explicitly anyway.
 strip_database_from_uri() {
   local uri="$1"
   if [[ "$uri" =~ ^([a-z+]+://)(([^@/?#]*@))?([^/?#]+)(/([^?#]*))?(\?.*)?$ ]]; then
@@ -203,9 +166,6 @@ case "$MONGO_TOOL_MODE" in
   *) fail_usage "MONGO_TOOL_MODE must be one of: auto, local, docker" ;;
 esac
 
-# ---------------------------------------------------------------------------
-# Resolve the archive and the database names
-# ---------------------------------------------------------------------------
 if [ -z "$ARCHIVE" ]; then
   [ -d "$BACKUP_DIR" ] || die "no archive given and $BACKUP_DIR does not exist"
   ARCHIVE="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.archive.gz' -print | sort | tail -n 1)"
@@ -234,9 +194,6 @@ for identifier in "$SCRATCH_DB" "$SOURCE_DB"; do
   esac
 done
 
-# ---------------------------------------------------------------------------
-# Choose the tool mode and the privileged connection string
-# ---------------------------------------------------------------------------
 compose() {
   docker compose -f "$DOCKER_COMPOSE_FILE" "$@"
 }
@@ -263,9 +220,6 @@ if [ -n "$MONGODB_ADMIN_URI" ]; then
 elif [ -n "$HOST_PORT" ] && [ -n "$MONGO_INITDB_ROOT_USERNAME" ] && [ -n "$MONGO_INITDB_ROOT_PASSWORD" ]; then
   ADMIN_URI="mongodb://$(percent_encode "$MONGO_INITDB_ROOT_USERNAME"):$(percent_encode "$MONGO_INITDB_ROOT_PASSWORD")@${HOST_PORT}/?authSource=admin&directConnection=true"
 else
-  # Falls back to the application connection string. The scratch database
-  # requires cluster-wide rights, so this is expected to fail on a locked-down
-  # deployment; the failure is explicit rather than silent.
   ADMIN_URI="$MONGODB_URI"
 fi
 ADMIN_URI="$(strip_database_from_uri "$ADMIN_URI")"
@@ -307,9 +261,6 @@ drop_scratch() {
 }
 trap drop_scratch EXIT
 
-# ---------------------------------------------------------------------------
-# Restore into the scratch database
-# ---------------------------------------------------------------------------
 RESTORE_ARGS=("--gzip" "--drop" "--nsFrom=${SOURCE_DB}.*" "--nsTo=${SCRATCH_DB}.*")
 
 if [ "$TOOL_MODE" = "local" ]; then
@@ -320,9 +271,6 @@ fi
 
 DROP_ON_EXIT=1
 
-# ---------------------------------------------------------------------------
-# Count documents
-# ---------------------------------------------------------------------------
 export VERIFY_SCRATCH_DB="$SCRATCH_DB"
 export VERIFY_COLLECTIONS
 COUNT_JS="$(cat <<'JS'

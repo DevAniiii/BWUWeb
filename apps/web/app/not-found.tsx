@@ -1,12 +1,5 @@
 import Link from "next/link";
 
-/**
- * Not found.
- *
- * A real page rather than a bare 404: a mistyped or expired deep link is common
- * in a portal that is linked to from email and from the notification feed, and
- * the user needs a way back rather than a dead end.
- */
 export default function NotFoundPage() {
   return (
     <main

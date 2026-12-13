@@ -5,28 +5,6 @@ import type { Logger } from "../logger.js";
 import { sha256Hex } from "../crypto/tokens.js";
 import { rateLimited } from "../errors/app-error.js";
 
-/**
- * Distributed rate limiting.
- *
- * Implemented directly on the `KeyValueStore` contract rather than through
- * `express-rate-limit` plus a Redis store adapter. That is a deliberate trade: the
- * middleware we need is a fixed-window counter, which is a dozen lines, and owning
- * it means the degraded behaviour when Redis is unavailable is explicit and
- * testable rather than an implementation detail of a third-party store.
- *
- * ## Degraded behaviour
- *
- * When Redis is unavailable, limits are enforced **per instance** from the
- * in-memory store instead of being skipped. That is deliberately fail-restrictive
- * rather than fail-open: an attacker cannot bypass throttling by knocking over
- * Redis. It is weaker than the distributed limit — N replicas admit N times the
- * traffic — so the condition is logged at warn level and counted in
- * `rateLimitDegradedTotal`, and the readiness probe reports degraded.
- *
- * Sign-in is the one endpoint where a per-instance limit is not sufficient, which
- * is why sign-in *also* requires a working session store: if Redis is down the
- * request fails with 503 before any password is verified.
- */
 
 export interface RateLimitResult {
   readonly allowed: boolean;
@@ -37,7 +15,6 @@ export interface RateLimitResult {
 }
 
 export interface RateLimitRule {
-  /** Namespaces the counter; also used as the metric label. */
   readonly name: string;
   readonly windowSeconds: number;
   readonly max: number;
@@ -50,7 +27,6 @@ export interface RateLimiterMetrics {
 }
 
 export interface RateLimiter {
-  /** Checks and increments a counter. Never throws. */
   consume(rule: RateLimitRule, identifier: string): Promise<RateLimitResult>;
   middleware(
     rule: RateLimitRule,
@@ -60,9 +36,7 @@ export interface RateLimiter {
 }
 
 export interface RateLimiterOptions {
-  /** Distributed store (Redis). */
   readonly store: KeyValueStore;
-  /** Per-instance store used when the distributed store is unavailable. */
   readonly fallback: KeyValueStore;
   readonly prefix: string;
   readonly logger: Logger;
@@ -90,8 +64,6 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
     if (count === 1) {
       await target.expire(key, rule.windowSeconds);
     } else {
-      // Safety net: if the process died between INCR and EXPIRE the key would
-      // otherwise never expire and block the identifier permanently.
       const ttl = await target.ttl(key);
       if (ttl < 0) await target.expire(key, rule.windowSeconds);
     }
@@ -121,8 +93,6 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
       try {
         ({ count } = await consumeOn(fallback, rule, identifier));
       } catch (error) {
-        // Both stores failed. Refusing the request is the safe choice for a
-        // throttling mechanism whose purpose is to absorb abuse.
         logger.error({ err: error, rule: rule.name }, "rate limit stores unavailable");
         counters.rateLimitBlockedTotal += 1;
         return { allowed: false, limit: rule.max, remaining: 0, resetAtSeconds, degraded: true };
@@ -150,7 +120,6 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
         void (async () => {
           try {
             const result = await consume(rule, identifier(req));
-            // IETF draft rate-limit fields, which clients and proxies understand.
             res.setHeader("RateLimit-Limit", String(result.limit));
             res.setHeader("RateLimit-Remaining", String(result.remaining));
             res.setHeader("RateLimit-Reset", String(result.resetAtSeconds));
@@ -163,7 +132,6 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
             }
             next();
           } catch (error) {
-            // A limiter must never be the reason a legitimate request fails.
             logger.error({ err: error, rule: rule.name }, "rate limiter failed unexpectedly");
             next();
           }
@@ -177,14 +145,6 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
   };
 }
 
-/**
- * Builds the key for a specific limiter.
- *
- * `req.ip` is only trustworthy when Express's `trust proxy` setting matches the
- * deployment; that is configured from `TRUST_PROXY` and documented in the
- * deployment guide, because a mis-set value lets a client spoof its address and
- * bypass throttling entirely.
- */
 export const byIp = (req: Request): string => req.ip ?? req.socket.remoteAddress ?? "unknown";
 
 export const byAccountAndIp = (req: Request): string => {

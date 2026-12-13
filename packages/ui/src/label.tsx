@@ -5,7 +5,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "reac
 
 import { cn } from "./lib/cn.js";
 
-/** Form label. `htmlFor` is required by usage, not by the type. */
 export const Label = forwardRef<
   ElementRef<typeof LabelPrimitive.Root>,
   ComponentPropsWithoutRef<typeof LabelPrimitive.Root>

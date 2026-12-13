@@ -27,29 +27,10 @@ import {
   toUserRef,
 } from "../../infra/serialisation.js";
 
-/**
- * Document → DTO mapping for the assessments module.
- *
- * Two rules are absolute here:
- *
- *  1. **Never spread a document.** Each DTO field is written out explicitly, so a
- *     column added to a schema later cannot leak onto the wire by default, and a
- *     client cannot be handed a Mongoose internal such as `$__` or `_doc`.
- *  2. **`marks` is emitted only for `graded`.** The serialiser re-asserts the
- *     invariant even though the model and the service enforce it: if a document
- *     ever reached the database with a mark on a non-graded row (a hand-edited
- *     record, a migration bug), the API still refuses to tell a student they
- *     scored zero on something that was never marked.
- *
- * The "…Like" parameter interfaces below are structural rather than Mongoose types
- * so the same function accepts a hydrated document, a `.lean()` result or a row
- * projected out of an aggregation.
- */
 
 export type StudentAssessmentResultDto = z.infer<typeof studentAssessmentResultSchema>;
 export type RecentStudentAssessmentResult = StudentAssessmentsResponse["recentResults"][number];
 
-/** Display fields of the offering that every assessment response embeds. */
 export interface AssessmentOfferingContext {
   readonly id: string;
   readonly courseCode: string;
@@ -123,10 +104,6 @@ function asAssessmentType(value: string): AssessmentType {
   return value === "ct2" || value === "assignment" ? value : "ct1";
 }
 
-/**
- * A mark is emitted only for a graded row. The status itself is trusted (the model
- * constrains it), but the mark/status pairing is re-derived here.
- */
 function markForStatus(status: ResultStatus | null, marks: number | null | undefined): number | null {
   if (status !== "graded") return null;
   return typeof marks === "number" && Number.isFinite(marks) ? marks : null;
@@ -136,7 +113,6 @@ function normaliseDate(value: Date | string | null | undefined): string | null {
   return toIso(value);
 }
 
-// ————————————————————————————— Definitions —————————————————————————————
 
 export interface DefinitionSerialisationContext {
   readonly offering: AssessmentOfferingContext;
@@ -144,11 +120,6 @@ export interface DefinitionSerialisationContext {
   readonly resultsSummary?: AssessmentResultsSummary | null;
 }
 
-/**
- * A definition counts towards the internal total when the offering's scheme has a
- * component that matches it. When no scheme is available the field defaults to
- * `true`, because a null scheme means "not resolved here", not "does not count".
- */
 function countsTowardsTotal(
   document: AssessmentDefinitionLike,
   scheme: AssessmentScheme | null | undefined,
@@ -194,13 +165,10 @@ export function toAssessmentDefinitionDto(
   };
 }
 
-// ————————————————————————————— Results —————————————————————————————
 
 export interface ResultSerialisationOptions {
   readonly student: { readonly id: string; readonly enrollmentNumber: string; readonly fullName: string };
-  /** The assessment maximum, echoed so a client can render "17 / 20". */
   readonly outOf: number;
-  /** Populated user document for `gradedByUserId`, when available. */
   readonly gradedBy?: unknown;
 }
 
@@ -239,7 +207,6 @@ export interface MarksGridRowInput {
   readonly fullName: string;
   readonly rollNumber: string | null;
   readonly result: AssessmentResultLike | null;
-  /** Whether this row's current value is already visible to the student. */
   readonly isPublished: boolean;
 }
 
@@ -276,7 +243,6 @@ export function toMarksGrid(input: {
   };
 }
 
-// ————————————————————————————— Student-facing views —————————————————————————————
 
 export interface StudentAssessmentResultInput {
   readonly assessmentId: string;
@@ -289,7 +255,6 @@ export interface StudentAssessmentResultInput {
   readonly assessmentDate: string | null;
   readonly status: ResultStatus;
   readonly marks: number | null;
-  /** Publication instant of the assessment; required by the DTO. */
   readonly publishedAt: string;
 }
 
@@ -416,7 +381,6 @@ export function toStudentAssessmentsResponse(input: {
   };
 }
 
-// ————————————————————————————— Revisions —————————————————————————————
 
 export function toAssessmentRevisionDto(
   document: AssessmentRevisionLike,

@@ -2,8 +2,6 @@ packages:
   - "apps/*"
   - "packages/*"
 
-# pnpm >= 10 blocks lifecycle scripts by default. These dependencies require
-# their install scripts to produce working native/binary artefacts.
 onlyBuiltDependencies:
   - "@tailwindcss/oxide"
   - "esbuild"

@@ -41,8 +41,6 @@ describe("resolvePermissions", () => {
   });
 
   it("grants the entire catalogue to administrators", () => {
-    // Deliberately exhaustive: a newly added permission must never be missing
-    // from the administrator bundle by oversight.
     expect(resolvePermissions("admin").sort()).toEqual([...PERMISSIONS].sort());
   });
 

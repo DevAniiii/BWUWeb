@@ -9,66 +9,27 @@ import { objectIdSchema, instantSchema } from "./common/primitives.js";
 import { namedRefOptionalSchema } from "./common/dto.js";
 import { rolePermissionMatrixSchema } from "./common/permissions.js";
 
-/**
- * Institutional configuration.
- *
- * Attendance requirements and internal-assessment arithmetic differ between
- * universities — sometimes between programmes inside one university. Hard-coding
- * either would make the product wrong for the second customer, so both are
- * expressed as data with an explicit scope and a documented resolution order.
- */
 
-// ————————————————————————————— Attendance policy —————————————————————————————
 
-/**
- * The attendance rule set. Defaults reproduce the most common Indian university
- * regulation (75% of conducted classes, late marked as attended, excused absence
- * not counted against the student) but every element is configurable.
- */
 export const attendancePolicySchema = z.object({
-  /** Minimum attendance percentage required to remain eligible. Default 75%. */
   minimumAttendancePercentage: z.number().min(0).max(100).default(75),
-  /**
-   * Whether a `late` mark is credited as attendance for percentage purposes.
-   * Either way it is stored and reported separately, so switching this does not
-   * lose information.
-   */
   lateCountsAsPresent: z.boolean().default(true),
-  /**
-   * Whether an `excused` absence is removed from the denominator. When true an
-   * approved absence neither helps nor harms the student; when false it counts
-   * as a conducted class that was not attended.
-   */
   excusedExcludedFromConducted: z.boolean().default(true),
-  /**
-   * Hours after a session is submitted during which faculty may correct it
-   * directly. Beyond the window a correction request is required.
-   */
   correctionWindowHours: z.number().int().min(0).max(24 * 30).default(72),
-  /** Whether sessions lock automatically once the correction window lapses. */
   lockAfterCorrectionWindow: z.boolean().default(true),
-  /**
-   * Sessions whose roster is still a draft are excluded from published student
-   * percentages. This is not configurable: showing students a percentage derived
-   * from unsubmitted faculty input would be misleading.
-   */
   draftSessionsAffectStudents: z.literal(false).default(false),
-  /** Emit a shortage notification when attendance first drops below the minimum. */
   notifyOnShortage: z.boolean().default(true),
-  /** Warn students approaching the threshold, in percentage points above it. */
   shortageWarningMarginPercent: z.number().min(0).max(25).default(5),
 });
 export type AttendancePolicy = z.infer<typeof attendancePolicySchema>;
 
 export const DEFAULT_ATTENDANCE_POLICY: AttendancePolicy = attendancePolicySchema.parse({});
 
-/** A policy row: the rule set plus the scope it applies to. */
 export const attendancePolicyRecordSchema = z
   .object({
     id: objectIdSchema,
     name: z.string(),
     scope: policyScopeSchema,
-    /** Null for institution scope; required otherwise and validated server-side. */
     scopeRefId: objectIdSchema.nullable(),
     scopeLabel: namedRefOptionalSchema,
     policy: attendancePolicySchema,
@@ -107,15 +68,7 @@ export const upsertAttendancePolicyRequestSchema = z
   });
 export type UpsertAttendancePolicyRequest = z.infer<typeof upsertAttendancePolicyRequestSchema>;
 
-// ————————————————————————————— Internal assessment scheme —————————————————————————————
 
-/**
- * Weighting for one assessment component (CT-1, CT-2 or the assignment set).
- *
- * `requiredCount` is how many assessments of this type are expected across the
- * term; `bestOfCount` implements the widespread "best N of M" rule. When
- * `bestOfCount` is null, every graded assessment of the type contributes.
- */
 export const assessmentComponentSchema = z
   .object({
     key: z
@@ -126,21 +79,11 @@ export const assessmentComponentSchema = z
       .regex(/^[a-z0-9_]+$/, "Use lowercase letters, digits and underscores"),
     type: assessmentTypeSchema,
     label: z.string().trim().min(1).max(60),
-    /** Share of the internal total, in percentage points (e.g. 15 for CT-1). */
     weightagePercent: z.number().min(0).max(100),
-    /** Default maximum marks used when creating an assessment of this component. */
     defaultMaxMarks: z.number().positive().max(1000),
-    /** How many assessments of this type the term expects. */
     requiredCount: z.number().int().min(1).max(50).default(1),
-    /** When set, only the highest-scoring N assessments of this type count. */
     bestOfCount: z.number().int().min(1).max(50).nullable().default(null),
-    /**
-     * How to treat `absent` / `not_submitted` results in this component.
-     * `zero` awards no marks for them; `exclude` removes them from the component
-     * entirely and flags the component as incomplete.
-     */
     missingTreatment: z.enum(["zero", "exclude"]).default("zero"),
-    /** Whether the component must be complete before an internal total is shown. */
     requireComplete: z.boolean().default(false),
   })
   .refine(
@@ -152,10 +95,8 @@ export type AssessmentComponent = z.infer<typeof assessmentComponentSchema>;
 export const assessmentSchemeSchema = z
   .object({
     components: z.array(assessmentComponentSchema).min(1).max(12),
-    /** Rounding applied to the final internal total. */
     rounding: z.enum(["none", "half_up", "floor"]).default("half_up"),
     roundingPrecision: z.number().int().min(0).max(2).default(2),
-    /** Whether component results must all be published before a total is shown. */
     requireAllComponentsPublished: z.boolean().default(false),
   })
   .superRefine((value, ctx) => {
@@ -181,11 +122,6 @@ export const assessmentSchemeSchema = z
   });
 export type AssessmentScheme = z.infer<typeof assessmentSchemeSchema>;
 
-/**
- * The default scheme shipped with the product: CT-1 (15), CT-2 (15) and best two
- * of three assignments (20) — an internal total out of 50, which is the most
- * common structure. Institutions override it per programme or per offering.
- */
 export const DEFAULT_ASSESSMENT_SCHEME: AssessmentScheme = assessmentSchemeSchema.parse({
   components: [
     {
@@ -239,12 +175,10 @@ export const upsertAssessmentSchemeRequestSchema = z.object({
 });
 export type UpsertAssessmentSchemeRequest = z.infer<typeof upsertAssessmentSchemeRequestSchema>;
 
-// ————————————————————————————— Institution settings —————————————————————————————
 
 export const institutionProfileSchema = z.object({
   name: z.string().trim().min(3).max(160),
   shortName: z.string().trim().min(2).max(40),
-  /** IANA zone. Every calendar-day operation is interpreted in this zone. */
   timezone: z.string().trim().min(3).max(64),
   locale: z.string().trim().min(2).max(16),
   academicCalendarStartMonth: z.number().int().min(1).max(12),
@@ -253,69 +187,34 @@ export const institutionProfileSchema = z.object({
 export type InstitutionProfile = z.infer<typeof institutionProfileSchema>;
 
 export const sessionSecuritySchema = z.object({
-  /** Idle timeout: a session with no requests for this long is discarded. */
   idleTimeoutMinutes: z.number().int().min(5).max(24 * 60).default(60),
-  /** Absolute lifetime regardless of activity. */
   absoluteTimeoutHours: z.number().int().min(1).max(24 * 30).default(12),
-  /** Sessions issued with "remember me". */
   rememberMeTimeoutDays: z.number().int().min(1).max(90).default(14),
-  /** Consecutive failed sign-ins before the account locks. */
   maxFailedLoginAttempts: z.number().int().min(3).max(50).default(8),
-  /** How long the lock lasts. */
   lockoutMinutes: z.number().int().min(1).max(24 * 60).default(15),
-  /** Force re-authentication after a privilege change. */
   rotateSessionOnPrivilegeChange: z.boolean().default(true),
 });
 export type SessionSecurity = z.infer<typeof sessionSecuritySchema>;
 
 export const DEFAULT_SESSION_SECURITY: SessionSecurity = sessionSecuritySchema.parse({});
 
-/** Data-retention windows. Audit logs and academic records have different needs. */
 export const retentionSchema = z.object({
-  /** Audit entries older than this are eligible for archival. 0 disables purge. */
   auditLogRetentionDays: z.number().int().min(0).max(3650).default(1825),
-  /** Completed/failed background job records. */
   jobRetentionDays: z.number().int().min(1).max(365).default(30),
-  /** Read notifications. */
   notificationRetentionDays: z.number().int().min(7).max(730).default(180),
-  /** Idempotency records are short-lived by design. */
   idempotencyRetentionHours: z.number().int().min(1).max(168).default(24),
 });
 export type RetentionSettings = z.infer<typeof retentionSchema>;
 
-/**
- * Attendance reminder policy.
- *
- * ## The coupling between `graceMinutes` and `firstReminderMinutes`
- *
- * A class becomes overdue only once its grace period expires, and a reminder is only issued
- * for an overdue class. If the grace period were longer than the first reminder threshold,
- * the first reminder could never fire. The schema therefore refuses that combination rather
- * than allowing a configuration that silently does nothing.
- */
-/**
- * The unrefined field shape.
- *
- * Kept separate because `updateInstitutionalSettingsRequestSchema` needs a `.partial()` of
- * these fields, and Zod refuses `.partial()` on a schema carrying refinements. Splitting the
- * shape is the supported way to have both a strict full-object schema and a patch schema
- * without duplicating the field list.
- */
 const attendanceReminderFieldsSchema = z.object({
-  /** Minutes after the scheduled class end before the register is overdue. */
   graceMinutes: z.number().int().min(0).max(720).default(15),
-  /** Minutes after the end for the first reminder. Must be at least the grace period. */
   firstReminderMinutes: z.number().int().min(0).max(720).default(15),
-  /** Minutes after the end for the second reminder, when the register is still outstanding. */
   secondReminderMinutes: z.number().int().min(1).max(2880).default(120),
-  /** Local time of the daily digest of everything still pending. */
   dailySummaryTime: z
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a 24-hour time such as 18:00")
     .default("18:00"),
-  /** Whether the reminder system runs at all. */
   enabled: z.boolean().default(true),
-  /** How far ahead class occurrences are generated, in days. */
   occurrenceHorizonDays: z.number().int().min(1).max(120).default(28),
 });
 
@@ -328,7 +227,6 @@ export const attendanceReminderSettingsSchema = attendanceReminderFieldsSchema
     message: "The second reminder must come after the first",
     path: ["secondReminderMinutes"],
   });
-/** Patch form: the same fields, all optional, used by the update endpoint. */
 export const attendanceReminderPatchSchema = attendanceReminderFieldsSchema.partial();
 export type AttendanceReminderSettings = z.infer<typeof attendanceReminderSettingsSchema>;
 
@@ -337,9 +235,7 @@ export const institutionalSettingsSchema = z.object({
   security: sessionSecuritySchema,
   retention: retentionSchema,
   permissions: rolePermissionMatrixSchema,
-  /** Reminder copy shown to students whose attendance is below the requirement. */
   attendanceShortageMessage: z.string().trim().max(500),
-  /** Policy for chasing faculty who have not submitted a register. */
   reminders: attendanceReminderSettingsSchema,
   updatedAt: instantSchema,
 });
@@ -366,15 +262,9 @@ export const updateRolePermissionsRequestSchema = z.object({
 });
 export type UpdateRolePermissionsRequest = z.infer<typeof updateRolePermissionsRequestSchema>;
 
-/**
- * Effective policy returned to the client alongside attendance data so the UI can
- * explain *why* a student is short (the requirement that applied) without
- * re-implementing policy resolution.
- */
 export const effectivePolicySchema = z.object({
   attendance: attendancePolicySchema,
   assessmentScheme: assessmentSchemeSchema,
-  /** Which scope each policy was resolved from, for transparency in the UI. */
   attendanceSource: policyScopeSchema,
   assessmentSchemeSource: policyScopeSchema,
 });

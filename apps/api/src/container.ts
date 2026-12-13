@@ -23,39 +23,16 @@ import { createAuthorizationMiddleware } from "./modules/auth/authorization.midd
 import { createCsrfMiddleware } from "./modules/auth/csrf.middleware.js";
 import type { ModuleDeps } from "./modules/module-deps.js";
 
-/**
- * The composition root.
- *
- * Everything is constructed once, here, in dependency order, and handed to the
- * module routers as a frozen `ModuleDeps`. Modules never construct their own
- * connections, never import each other's services at module scope, and never reach
- * for `process.env`. That is what makes a module unit-testable with plain stubs and
- * what keeps the dependency graph acyclic and inspectable in one file.
- *
- * ## Startup order and why it matters
- *
- * 1. MongoDB first — it is the system of record. If it is unreachable the process
- *    must fail to start rather than accept traffic it cannot serve.
- * 2. Redis second, and its absence is a *policy* decision rather than a crash:
- *    `REDIS_REQUIRED=true` (mandatory in production, enforced by config validation)
- *    fails startup, because sessions and distributed rate limiting live there.
- *    In development the API starts degraded — cached reads fall back to MongoDB,
- *    rate limiting becomes per-instance, and authentication fails closed with 503
- *    rather than silently treating callers as anonymous.
- * 3. Services, then middlewares, then routers.
- */
 
 export interface Container {
   readonly deps: ModuleDeps;
   readonly passwordHasher: PasswordHasher;
-  /** Closes every connection in reverse order of acquisition. */
   shutdown(): Promise<void>;
 }
 
 export interface ContainerOptions {
   readonly env: Env;
   readonly logger: Logger;
-  /** Overrides for integration tests: a `mongodb-memory-server` URI, a stub store. */
   readonly overrides?: {
     readonly mongo?: MongoContext;
     readonly redisStore?: KeyValueStore;
@@ -69,7 +46,6 @@ export async function createContainer(options: ContainerOptions): Promise<Contai
   const { env, logger } = options;
   const overrides = options.overrides ?? {};
 
-  // ————————————————————————————— data stores —————————————————————————————
 
   const mongo = overrides.mongo ?? (await connectMongo({ env, logger }));
 
@@ -88,14 +64,6 @@ export async function createContainer(options: ContainerOptions): Promise<Contai
         await mongo.close();
         throw error;
       }
-      /**
-       * Development-only fallback. An in-process store cannot serve sessions
-       * correctly across replicas, so this path is never taken in production —
-       * `REDIS_REQUIRED` is forced true there by the configuration refinement. It
-       * exists so a developer can start the API before Redis is up, and it is logged
-       * loudly because the consequences (per-instance rate limits, no shared
-       * sessions) are not obvious from the outside.
-       */
       cacheDegradedReason = error instanceof Error ? error.message : String(error);
       logger.warn(
         { err: error },
@@ -113,7 +81,6 @@ export async function createContainer(options: ContainerOptions): Promise<Contai
       ? new RedisSessionStore(store, env.REDIS_KEY_PREFIX, logger)
       : new MemorySessionStore());
 
-  // ————————————————————————————— infrastructure —————————————————————————————
 
   const metrics = overrides.metrics ?? createMetrics({ serviceName: env.SERVICE_NAME });
   const passwordHasher = overrides.passwordHasher ?? createPasswordHasher(env);
@@ -126,13 +93,6 @@ export async function createContainer(options: ContainerOptions): Promise<Contai
     logger,
   });
 
-  /**
-   * The fallback store for rate limiting is always in-process. When the distributed
-   * store answers, it is never touched. When it does not, the limiter degrades to
-   * per-instance counters instead of switching off — a deliberate choice to fail
-   * restrictive rather than open, because an attacker must not be able to disable
-   * throttling by knocking over Redis.
-   */
   const rateLimiter = createRateLimiter({
     store,
     fallback: new MemoryStore(),
@@ -143,19 +103,12 @@ export async function createContainer(options: ContainerOptions): Promise<Contai
 
   const audit: AuditService = createAuditService({ logger });
 
-  /**
-   * Settings invalidation is routed through the cache so that a policy change
-   * discards every cached payload whose contents depend on it. The callback is a
-   * plain function rather than the cache object itself, which keeps the settings
-   * service free of a dependency on the cache implementation.
-   */
   const settings: SettingsService = createSettingsService({
     invalidate: (plan) => {
       void cache.invalidate(plan);
     },
   });
 
-  // ————————————————————————————— middlewares —————————————————————————————
 
   const { authenticate, optionalAuth } = createSessionMiddleware({
     env,
@@ -199,16 +152,6 @@ export async function createContainer(options: ContainerOptions): Promise<Contai
     deps,
     passwordHasher,
     async shutdown() {
-      /**
-       * Connections are closed in reverse order of acquisition, and the shared cache
-       * is deliberately **not** purged.
-       *
-       * Purging on shutdown looks tidy and is actively harmful: during a rolling
-       * deploy every replica would empty its share of the cache within seconds, and
-       * the database would receive the full uncached read load at exactly the moment
-       * the fleet has the least spare capacity. Cached entries are versioned, so a
-       * deploy does not make them incorrect, and they expire on their own TTL.
-       */
       if (redisContext) await redisContext.close();
       await mongo.close();
     },

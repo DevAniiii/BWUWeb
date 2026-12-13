@@ -9,19 +9,6 @@ import {
 
 import type { TestHarness } from "./harness.js";
 
-/**
- * Test fixtures.
- *
- * Every fixture creates the *minimum* graph a scenario needs, and creates it through
- * the models rather than by calling the API. Fast, direct setup keeps an integration
- * test about the behaviour under test instead of about the eight requests required to
- * reach it. Where the creation path itself is the subject — sign-in, attendance
- * submission, publication — the test calls the API instead, and those are the tests
- * that exercise authorisation and validation end to end.
- *
- * All data is synthetic and uses the reserved `.example.edu` domain, so a fixture can
- * never send mail to, or collide with, a real institution.
- */
 
 export interface FixtureContext {
   readonly harness: TestHarness;
@@ -48,13 +35,6 @@ function uniqueSuffix(): string {
   return `${Date.now().toString(36)}${counter.toString(36)}`.toUpperCase();
 }
 
-/**
- * The shared password for every fixture account.
- *
- * It satisfies the production policy, so the hashing path exercised here is the same
- * one that runs in production — a test-only lax digest would leave the real policy
- * untested.
- */
 export const FIXTURE_PASSWORD = "Fixture-Passphrase-91";
 
 export async function createAcademicStructure(harness: TestHarness): Promise<{
@@ -146,13 +126,6 @@ export interface CreateAccountOptions {
   readonly roles?: Array<"student" | "faculty" | "admin">;
 }
 
-/**
- * Creates an account with a real password hash.
- *
- * The hash is produced with production parameters even though that is slow, because a
- * test that signs in against a cheaper digest would not catch a change that breaks
- * verification.
- */
 export async function createAccount(
   harness: TestHarness,
   options: CreateAccountOptions = {},
@@ -166,8 +139,6 @@ export async function createAccount(
   const email = options.email ?? `${primaryRole}.${suffix.toLowerCase()}@test.example.edu`;
   const password = options.password ?? FIXTURE_PASSWORD;
 
-  // The container's hasher is the same implementation the app uses; building a second
-  // one here would mean the fixtures could drift from the login path.
   const hasher = createPasswordHasher(harness.env);
   const passwordHash = await hasher.hash(password);
 
@@ -290,13 +261,6 @@ export async function createOffering(
   return { offeringId: String(offering._id), courseId: String(course._id) };
 }
 
-/**
- * Assigns a faculty member to an offering.
- *
- * The partial unique index allows exactly one *active* holder per role, so this is
- * also the fixture used by the tests that assert a replacement ends the previous
- * assignment rather than adding a second primary.
- */
 export async function assignFaculty(
   harness: TestHarness,
   structure: Awaited<ReturnType<typeof createAcademicStructure>>,
@@ -341,7 +305,6 @@ export async function enrolStudent(
   return String(enrolment._id);
 }
 
-/** Installs the institution-scope attendance policy and assessment scheme. */
 export async function installPolicies(
   harness: TestHarness,
   overrides: { readonly minimumAttendancePercentage?: number } = {},
@@ -384,13 +347,6 @@ export async function installPolicies(
   );
 }
 
-/**
- * Signs in through the real endpoint and returns the cookie jar plus the CSRF token.
- *
- * Using the real endpoint rather than minting a session directly is what makes the
- * authorisation tests meaningful: they run against the same session middleware, cookie
- * attributes and CSRF derivation the browser encounters.
- */
 export async function signIn(
   harness: TestHarness,
   credentials: { readonly email: string; readonly password: string },
@@ -405,7 +361,6 @@ export async function signIn(
   return { agent, csrfToken: body.data.csrfToken, userId: body.data.user.id };
 }
 
-/** Convenience: the standard headers a browser would send for a mutation. */
 export function mutationHeaders(csrfToken: string): Record<string, string> {
   return { "x-csrf-token": csrfToken, "content-type": "application/json" };
 }

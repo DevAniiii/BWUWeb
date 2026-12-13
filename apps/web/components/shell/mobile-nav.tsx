@@ -8,17 +8,6 @@ import { isActiveRoute } from "@/lib/navigation";
 import { NavIcon } from "./nav-icon";
 import { cn } from "@ams/ui";
 
-/**
- * The mobile bottom bar.
- *
- * A separate interaction pattern rather than a shrunken sidebar, because a 44-pixel
- * touch target and a hover state are different problems. Up to five destinations get a
- * direct button; everything else lives in the "More" sheet, which reuses the same
- * navigation data so a route cannot be reachable on desktop and missing on a phone.
- *
- * The bar is fixed and the content column carries matching bottom padding, so the last
- * row of a table is never hidden behind it.
- */
 export function MobileNav({ sections }: { readonly sections: readonly NavSection[] }) {
   const pathname = usePathname();
   const items = sections.flatMap((section) => section.items);
@@ -60,7 +49,6 @@ export function MobileNav({ sections }: { readonly sections: readonly NavSection
   );
 }
 
-/** The overflow sheet. A plain `<details>` keeps it keyboard-operable without JS state. */
 function MoreSheet({
   items,
 }: {

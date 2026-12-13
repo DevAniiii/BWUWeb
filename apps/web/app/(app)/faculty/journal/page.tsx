@@ -6,13 +6,6 @@ import { QueryErrorState } from "@/components/states/query-error";
 import { useAuditLogs, useSession } from "@/lib/query/hooks";
 import { formatDateTime } from "@/lib/format";
 
-/**
- * The faculty member's own activity.
- *
- * This answers a question faculty actually ask — "did my submission save?" — without
- * giving them the institution-wide audit trail. It reads the same append-only log,
- * filtered to their own account by the server.
- */
 export default function FacultyJournalPage() {
   const session = useSession();
   const logs = useAuditLogs({ pageSize: 50 });

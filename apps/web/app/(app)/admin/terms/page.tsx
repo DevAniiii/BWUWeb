@@ -16,13 +16,6 @@ import {
 } from "@/lib/query/hooks";
 import { formatDate } from "@/lib/format";
 
-/**
- * Academic years and terms.
- *
- * The current term is marked explicitly, because "which term am I in?" is the single most
- * consequential piece of context in the product: attendance, offerings and marks all
- * resolve against it.
- */
 export default function AdminTermsPage() {
   const structure = useAcademicStructure();
   const [dialog, setDialog] = useState<"year" | "term" | null>(null);

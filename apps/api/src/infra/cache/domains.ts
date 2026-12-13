@@ -1,23 +1,3 @@
-/**
- * Cache groups and domains.
- *
- * Invalidation is expressed with two levels of version counter rather than
- * wildcard key deletion, because `KEYS`/`SCAN` on a shared keyspace blocks Redis
- * for every other client. A version bump is a single `INCR` and makes every
- * previously written key under that version unreachable immediately; the old keys
- * then disappear on their own when their TTL expires.
- *
- *   group  — a coarse invalidation scope such as `attendance`. Bumped when a
- *            change affects every cached entry in the scope, e.g. the institution
- *            attendance policy is edited.
- *   domain — a precise scope such as `summary:student:<id>` or
- *            `dashboard:faculty:<id>`. Bumped when one entity changes, which is
- *            the common case and touches only the entries that are actually stale.
- *
- * Every key also carries a hash tag so that, if Redis Cluster is adopted later,
- * a group's version keys and value keys land in the same slot and remain mutually
- * consistent.
- */
 
 export const CACHE_GROUPS = {
   academicStructure: "structure",
@@ -33,7 +13,6 @@ export const CACHE_GROUPS = {
 
 export type CacheGroup = (typeof CACHE_GROUPS)[keyof typeof CACHE_GROUPS];
 
-/** Domains within the attendance group. */
 export const attendanceDomains = {
   summaryForStudent: (studentId: string): string => `summary:student:${studentId}`,
   historyForStudent: (studentId: string): string => `history:student:${studentId}`,
@@ -78,14 +57,6 @@ export const settingsDomains = {
   assessmentSchemes: "assessment-schemes",
 };
 
-/**
- * What a mutation must invalidate.
- *
- * Declaring the blast radius next to the mutation — rather than remembering to
- * call the right invalidation helper from the service — is what keeps cached data
- * honest. Services return an `InvalidationPlan`, and the request layer applies it
- * after the database has committed.
- */
 export interface InvalidationPlan {
   readonly groups?: readonly CacheGroup[];
   readonly domains?: ReadonlyArray<{ group: CacheGroup; domain: string }>;

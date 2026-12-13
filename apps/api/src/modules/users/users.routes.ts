@@ -22,25 +22,10 @@ import { createUsersService } from "./users.service.js";
 import { toAccountDto, toFacultyProfileDto, toStudentProfileDto } from "./user.serialiser.js";
 import type { PrincipalSnapshot } from "./users.service.js";
 
-/**
- * Administrator account management.
- *
- * Three properties are enforced here rather than left to the service:
- *
- *  1. **No password hash or temporary password is ever echoed except once.** A
- *     generated password is returned only in the response to the call that created
- *     or reset it, and the serialiser never reads `passwordHash` at all.
- *  2. **Accounts are suspended, not deleted.** An academic record must keep
- *     resolving the person who created it, so there is no delete route.
- *  3. **A permission or status change re-resolves the principal.** Both mutate
- *     `tokenVersion`, so the affected account's live sessions stop working on their
- *     next request rather than continuing with stale privileges.
- */
 export function createUsersRouter(deps: Deps): Router {
   const router = Router();
   const users = createUsersService(deps);
 
-  /** Serialises a principal snapshot into the administrative account DTO. */
   function accountOf(snapshot: PrincipalSnapshot) {
     return toAccountDto(snapshot.user, {
       studentProfile: snapshot.studentProfile,
@@ -55,7 +40,6 @@ export function createUsersRouter(deps: Deps): Router {
     return accountOf(snapshot);
   }
 
-  // ————————————————————————————— students —————————————————————————————
 
   router.get(
     "/admin/students",
@@ -90,15 +74,8 @@ export function createUsersRouter(deps: Deps): Router {
       void (async () => {
         try {
           const input = bodyOf<ReturnType<typeof createStudentRequestSchema.parse>>(request);
-          // Audit context comes from `deps` inside the service; the request
-          // correlation id is already attached to `req` by `requestIdMiddleware`.
           const created = await users.createStudent(input, principalOf(request).userId);
           const snapshot = await users.loadPrincipal(String(created.user._id));
-          /**
-           * `temporaryPassword` is present exactly once — here. It is never stored in
-           * plaintext and never returned by a later read, which is what makes it
-           * temporary in practice rather than in name.
-           */
           sendCreated(response, {
             account: snapshot ? accountOf(snapshot) : null,
             temporaryPassword: created.temporaryPassword,
@@ -174,7 +151,6 @@ export function createUsersRouter(deps: Deps): Router {
     },
   );
 
-  // ————————————————————————————— faculty —————————————————————————————
 
   router.get(
     "/admin/faculty",
@@ -289,7 +265,6 @@ export function createUsersRouter(deps: Deps): Router {
     },
   );
 
-  // ————————————————————————————— accounts —————————————————————————————
 
   router.get(
     "/admin/accounts",
@@ -313,11 +288,6 @@ export function createUsersRouter(deps: Deps): Router {
     },
   );
 
-  /**
-   * Status change. Suspending an account deliberately bumps `tokenVersion` inside
-   * the service, so the revocation is immediate rather than waiting for the session
-   * TTL to lapse.
-   */
   router.patch(
     "/admin/accounts/:id/status",
     deps.requireCsrf,

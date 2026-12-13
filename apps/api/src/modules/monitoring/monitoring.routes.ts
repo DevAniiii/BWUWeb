@@ -7,24 +7,6 @@ import { bodyOf, queryOf, validateBody, validateQuery } from "../../infra/http/v
 import { principalOf, type Deps } from "../module-deps.js";
 import { createMonitoringService } from "./monitoring.service.js";
 
-/**
- * Attendance monitoring routes.
- *
- * ## Authorisation model
- *
- * Three distinct audiences, each with its own guard:
- *
- *  - **Faculty** read their own monitoring dashboard. The faculty identity comes from the
- *    session, never from the path, so there is no identifier to tamper with.
- *  - **Administrators** may run a pass on demand and read the reminder configuration. They
- *    cannot read an individual faculty member's reminder history through this module.
- *  - **Anyone with a session** may read the scheduled-class status for the classes they are
- *    entitled to see — the handler narrows to their own enrolments or assignments.
- *
- * The monitoring pass itself is **never exposed publicly**. `POST /admin/monitoring/run` is
- * administrator-only and exists for the viva demonstration ("run the monitor now and watch
- * the notification appear"); the production path is the in-process cron scheduler.
- */
 
 const handle =
   (fn: (req: Request, res: Response) => Promise<void>): RequestHandler =>
@@ -101,12 +83,6 @@ export function createTimetableRouter(deps: Deps): Router {
   const canManage = deps.requirePermission("timetable:manage");
   const canRead = deps.requirePermission("timetable:read");
 
-  /**
-   * The admin timetable list.
-   *
-   * A term is required in practice; without one the list spans every term and is too large
-   * to be useful, so the UI always sends it.
-   */
   router.get(
     "/timetable",
     deps.authenticate,
@@ -195,7 +171,6 @@ export function createTimetableRouter(deps: Deps): Router {
     }),
   );
 
-  // ——————————————————————————— single occurrences ———————————————————————————
 
   router.post(
     "/class-occurrences/:id/cancel",
@@ -235,7 +210,6 @@ export function createTimetableRouter(deps: Deps): Router {
     }),
   );
 
-  // ——————————————————————————— academic calendar ———————————————————————————
 
   router.get(
     "/academic-calendar",
@@ -273,14 +247,7 @@ export function createTimetableRouter(deps: Deps): Router {
     }),
   );
 
-  // ——————————————————————————— faculty monitoring ———————————————————————————
 
-  /**
-   * The faculty monitoring dashboard.
-   *
-   * Defaults to today. The range is bounded to 31 days so a crafted `from` cannot turn this
-   * into a full-table scan over the institution's history.
-   */
   router.get(
     "/faculty/monitoring",
     deps.authenticate,
@@ -311,12 +278,6 @@ export function createTimetableRouter(deps: Deps): Router {
     }),
   );
 
-  /**
-   * Runs a monitoring pass now.
-   *
-   * Administrator-only, and it exists for demonstration and for recovery after a
-   * configuration change. The normal path is the cron scheduler inside the API process.
-   */
   router.post(
     "/admin/monitoring/run",
     deps.authenticate,
@@ -327,12 +288,6 @@ export function createTimetableRouter(deps: Deps): Router {
     }),
   );
 
-  /**
-   * Generates occurrences for the configured horizon.
-   *
-   * Separated from the monitoring pass because it is an administrative action with a
-   * visible effect on the timetable view, not an internal maintenance step.
-   */
   router.post(
     "/admin/monitoring/generate-occurrences",
     deps.authenticate,
@@ -347,7 +302,6 @@ export function createTimetableRouter(deps: Deps): Router {
   return router;
 }
 
-/** Local alias so the import name does not shadow the factory parameter. */
 import { createTimetableService } from "../timetable/timetable.service.js";
 function createTimetableServiceLocal(deps: Deps) {
   return createTimetableService(deps);

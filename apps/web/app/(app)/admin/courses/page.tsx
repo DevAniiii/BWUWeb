@@ -13,13 +13,6 @@ import { CreateDialog, type FieldDescriptor } from "@/components/admin/create-di
 import { coursesApi } from "@/lib/api/endpoints";
 import { useAcademicStructure, useCreateCourse } from "@/lib/query/hooks";
 
-/**
- * The course catalogue.
- *
- * Course *definitions* only — a reusable subject. What is taught this term lives on the
- * offerings screen, and keeping the two visually distinct is what stops an administrator
- * confusing "we offer CSE201" with "CSE201 runs this term for section A".
- */
 export default function AdminCoursesPage() {
   const [creating, setCreating] = useState(false);
   const courses = useQuery({

@@ -8,13 +8,6 @@ import { PageHeader } from "@/components/shell/page-header";
 import { QueryErrorState } from "@/components/states/query-error";
 import { useEnrolledOfferings } from "@/lib/query/hooks";
 
-/**
- * The student's enrolled subjects for the current term.
- *
- * A table rather than cards: five columns of short values (code, title, credits, section,
- * instructors) read far faster as rows, and a grid of cards would make comparing credits
- * across subjects impossible without counting.
- */
 export default function CoursesPage() {
   const offerings = useEnrolledOfferings();
 

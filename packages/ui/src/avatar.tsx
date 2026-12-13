@@ -5,10 +5,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "reac
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Avatar served from `photoUrl`. The fallback is the person's initials, which is
- * more useful than a generic silhouette when scanning a roster.
- */
 export interface AvatarProps
   extends Omit<ComponentPropsWithoutRef<typeof AvatarPrimitive.Root>, "children"> {
   readonly src?: string | null;

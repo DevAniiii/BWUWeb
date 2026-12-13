@@ -2,29 +2,7 @@ import { z } from "zod";
 
 import { sortDirectionSchema } from "./enums.js";
 
-/**
- * Reusable primitives shared by every request and response schema.
- *
- * Keeping them here means field-level rules (identifier shape, string length
- * limits, pagination bounds) are defined exactly once. That matters for
- * security: if a limit exists in the contract, both the API validator and the
- * form validator reject the same input, so there is no second, weaker path into
- * the database.
- */
 
-/**
- * A boolean supplied through a query string.
- *
- * ## Why `z.coerce.boolean()` is wrong here
- *
- * `Boolean("false")` is `true`, because every non-empty string is truthy. A request with
- * `?unreadOnly=false` was therefore read as "unread only", and the endpoint returned an empty
- * list while the database held thirteen records — a bug that looks like missing data rather
- * than a parsing mistake.
- *
- * This parses the literal spellings a client actually sends, and rejects anything else so a
- * typo surfaces as a validation error instead of silently flipping to `true`.
- */
 export const booleanQueryParamSchema = z
   .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
   .transform((value) => value === true || value === "true" || value === "1");
@@ -33,15 +11,12 @@ export const objectIdSchema = z
   .string()
   .regex(/^[0-9a-fA-F]{24}$/, "Expected a 24-character hexadecimal identifier");
 
-/** A calendar day in `YYYY-MM-DD`, interpreted in the institution's timezone. */
 export const calendarDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Expected a date in YYYY-MM-DD format");
 
-/** An absolute instant, always transmitted as UTC ISO-8601. */
 export const instantSchema = z.iso.datetime({ offset: true });
 
-/** A wall-clock time of day in `HH:mm`, used for class period boundaries. */
 export const clockTimeSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Expected a 24-hour time in HH:mm format");
@@ -66,12 +41,6 @@ export const phoneSchema = z
   .trim()
   .regex(/^[+0-9()\- ]{6,20}$/, "Enter a valid phone number");
 
-/**
- * Password policy. Length is the dominant factor in resisting offline cracking,
- * so the floor is 12 characters for accounts that can reach academic records.
- * A small deny-list blocks the passwords that appear first in every credential
- * dump; it is not a substitute for the length requirement.
- */
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 200;
 
@@ -100,7 +69,6 @@ const COMMON_PASSWORDS = new Set([
   "abcd1234abcd",
 ]);
 
-/** Maximum page size. Bounded so no endpoint can be turned into a table scan. */
 export const MAX_PAGE_SIZE = 200;
 export const DEFAULT_PAGE_SIZE = 25;
 
@@ -121,7 +89,6 @@ export const searchQuerySchema = z.object({
 export const listQuerySchema = paginationQuerySchema.merge(sortQuerySchema).merge(searchQuerySchema);
 export type ListQuery = z.infer<typeof listQuerySchema>;
 
-/** Cursor-free pagination metadata returned alongside every list response. */
 export const paginationMetaSchema = z.object({
   page: z.number().int().min(1),
   pageSize: z.number().int().min(1),
@@ -132,11 +99,6 @@ export const paginationMetaSchema = z.object({
 });
 export type PaginationMeta = z.infer<typeof paginationMetaSchema>;
 
-/**
- * Builds the standard `meta` block for a paginated response.
- * `totalPages` is at least 1 for an empty collection so the UI can render
- * "page 1 of 1" rather than an undefined range.
- */
 export function buildPaginationMeta(page: number, pageSize: number, total: number): PaginationMeta {
   const totalPages = total === 0 ? 1 : Math.ceil(total / pageSize);
   return {
@@ -149,18 +111,12 @@ export function buildPaginationMeta(page: number, pageSize: number, total: numbe
   };
 }
 
-/**
- * Percentage with a fixed precision, returned as a number rather than a
- * pre-formatted string so clients keep control of locale formatting.
- * Returns `null` when the denominator is zero: "no classes held yet" is not 0%.
- */
 export function computePercentage(numerator: number, denominator: number, precision = 1): number | null {
   if (denominator <= 0) return null;
   const factor = 10 ** precision;
   return Math.round((numerator / denominator) * 100 * factor) / factor;
 }
 
-/** Normalises free-text search input before it reaches a text index. */
 export function normaliseSearchTerm(term: string): string {
   return term.trim().replace(/\s+/g, " ").slice(0, 120);
 }

@@ -8,15 +8,6 @@ import { QueryErrorState } from "@/components/states/query-error";
 import { useAuditLogs } from "@/lib/query/hooks";
 import { formatDateTime } from "@/lib/format";
 
-/**
- * The audit trail.
- *
- * Append-only by construction: there is no edit or delete affordance here because the API
- * exposes none, and a trail an administrator can rewrite is not evidence.
- *
- * Each row shows the actor, the action, the record and the correlation id, so a dispute can
- * be traced from what a user saw to what the server recorded.
- */
 export default function AdminAuditPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");

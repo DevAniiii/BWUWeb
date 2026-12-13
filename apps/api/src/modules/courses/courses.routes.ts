@@ -32,26 +32,9 @@ import {
   type UpdateCourseInput,
 } from "./courses.service.js";
 
-/**
- * Course and offering routes.
- *
- * Scope is enforced in the service, not here: `listOfferings` intersects the
- * caller's `mine` scope, and the roster endpoint re-checks that the caller actually
- * teaches the offering. The route only guarantees that a permission check happened
- * before any of that runs.
- */
 
 const archiveRequestSchema = z.object({ reason: reasonSchema });
 
-/**
- * Partial course update, with the contract's `courseType` default removed.
- *
- * `updateCourseRequestSchema` is `createCourseRequestSchema.partial()`, and Zod's
- * `.partial()` keeps a field's `.default()`: a PATCH that omitted `courseType` would
- * parse to `"theory"` and silently re-type a practical course. This is the same
- * field set with the same per-field rules — only the default is gone, so a partial
- * update stays partial.
- */
 const updateCourseBodySchema = createCourseRequestSchema
   .omit({ courseType: true })
   .partial()
@@ -67,7 +50,6 @@ export function createCoursesRouter(deps: Deps): Router {
   const router = Router();
   const service = createCoursesService(deps);
 
-  // ————————————————————————— Courses —————————————————————————
 
   router.get(
     "/courses",
@@ -143,7 +125,6 @@ export function createCoursesRouter(deps: Deps): Router {
     }),
   );
 
-  // ————————————————————————— Offerings —————————————————————————
 
   router.get(
     "/course-offerings",
@@ -219,9 +200,6 @@ export function createCoursesRouter(deps: Deps): Router {
     }),
   );
 
-  // The roster is a purpose-built read for attendance and marks entry. It is the
-  // single implementation of "who is on this offering"; the enrolment module
-  // deliberately exposes no second copy.
   router.get(
     "/course-offerings/:id/roster",
     deps.authenticate,

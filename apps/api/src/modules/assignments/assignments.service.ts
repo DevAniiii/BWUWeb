@@ -28,20 +28,6 @@ import { CourseOfferingModel } from "../courses/course-offering.model.js";
 import { loadActiveFacultyProfile } from "../courses/courses.service.js";
 import { FacultyAssignmentModel, type FacultyAssignmentFields } from "./faculty-assignment.model.js";
 
-/**
- * Faculty assignment service.
- *
- * Assigning a teacher to an offering is a governance act, not a column update: it
- * decides who may record attendance and publish marks. Two rules follow from that
- * and are enforced here rather than at the route:
- *
- *  - **One active holder per role.** Replacing an instructor ends the previous
- *    assignment and creates a new one inside a single transaction, so there is
- *    never a moment with two active primaries or none.
- *  - **Both halves are audited.** The audit entry for the ended assignment names
- *    the replacement reason, which is what makes "why did this change mid-term?"
- *    answerable.
- */
 
 export interface FacultyAssignmentListResult {
   readonly items: FacultyAssignmentDto[];
@@ -56,7 +42,6 @@ export interface AssignmentsService {
     actorUserId: string | null,
   ): Promise<FacultyAssignmentDto>;
   list(query: ListFacultyAssignmentsQuery): Promise<FacultyAssignmentListResult>;
-  /** True when the caller is an active instructor on the offering. */
   isActiveInstructor(offeringId: string, userId: string): Promise<boolean>;
 }
 
@@ -91,14 +76,12 @@ interface AssignmentListRow {
 export function createAssignmentsService(deps: Deps): AssignmentsService {
   const { logger, mongo } = deps;
 
-  /** Role-specific wording; a generic message would not say what is already held. */
   function conflictMessage(role: FacultyAssignmentRole): string {
     return role === "primary"
       ? "This offering already has a primary instructor"
       : "This offering already has a co-instructor";
   }
 
-  /** Assignment changes alter who may write attendance and marks, so everything derived is dropped. */
   function invalidationPlan() {
     return {
       groups: [
@@ -130,8 +113,6 @@ export function createAssignmentsService(deps: Deps): AssignmentsService {
           throw referentialIntegrity("The selected faculty member does not have an active faculty profile");
         }
 
-        // Served by the partial unique index `{ courseOfferingId: 1, role: 1 }`
-        // filtered on `isActive: true`, so at most one row can match.
         const existing = await FacultyAssignmentModel.findOne({
           courseOfferingId: new Types.ObjectId(input.courseOfferingId),
           role: input.role,
@@ -260,13 +241,6 @@ export function createAssignmentsService(deps: Deps): AssignmentsService {
     return row;
   }
 
-  /**
-   * Resolves the display data for a set of assignments in one aggregation.
-   *
-   * Offering, course, term, section, faculty profile, account, department and the
-   * assigning administrator are all `$lookup`-ed in a single pipeline. Populating
-   * eight paths per assignment would be dozens of round trips for a list screen.
-   */
   async function listAssignmentsByIds(ids: readonly string[]): Promise<FacultyAssignmentDto[]> {
     if (ids.length === 0) return [];
     const rows = await FacultyAssignmentModel.aggregate<AssignmentListRow>(buildPipeline({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } }, 0, 0));
@@ -431,9 +405,6 @@ export function createAssignmentsService(deps: Deps): AssignmentsService {
     if (query.activeOnly) match["isActive"] = true;
 
     if (query.termId) {
-      // Resolved first so the aggregation's `$match` stays on the indexed
-      // `{ courseOfferingId: 1, isActive: 1 }` / `{ facultyUserId: 1, isActive: 1 }`
-      // keys instead of filtering after eight `$lookup` stages.
       const offerings = await CourseOfferingModel.find({ termId: new Types.ObjectId(query.termId) })
         .select("_id")
         .lean();

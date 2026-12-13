@@ -16,23 +16,6 @@ import { CalendarEntryModel, TimetableEntryModel } from "./timetable.model.js";
 import type { TimetableEntryFields } from "./timetable.model.js";
 import type { Deps } from "../module-deps.js";
 
-/**
- * Timetable administration and class-occurrence generation.
- *
- * ## The two responsibilities, and why they are one service
- *
- * Whenever a timetable rule changes, the occurrences it produced must change with it. Keeping
- * "edit the rule" and "regenerate the instances" in one place means they cannot drift; if
- * they lived apart, some caller would eventually update a rule and forget to regenerate, and
- * the monitoring service would chase faculty for classes that no longer exist.
- *
- * ## The rule that protects history
- *
- * Occurrences are regenerated only **from today forward**, and only those that are still
- * untouched — no attendance session, still `scheduled`, and not yet in the past. An
- * occurrence that has been cancelled, rescheduled, marked, or that has already happened is
- * never rewritten. That is what makes "changing next month's timetable" safe.
- */
 
 export interface TimetableView {
   id: string;
@@ -51,7 +34,6 @@ export interface TimetableView {
   effectiveFrom: string;
   effectiveTo: string;
   status: "active" | "archived";
-  /** How many occurrences this rule currently generates. */
   occurrenceCount: number;
 }
 
@@ -64,7 +46,6 @@ export interface CreateTimetableEntryInput {
   effectiveFrom: string;
   effectiveTo: string;
   room?: string | null;
-  /** Overrides the offering's instructor for this slot (e.g. a guest lecturer). */
   facultyUserId?: string | null;
 }
 
@@ -99,31 +80,25 @@ export interface TimetableService {
   create(input: CreateTimetableEntryInput, actorUserId: string): Promise<TimetableView>;
   update(id: string, input: UpdateTimetableEntryInput, actorUserId: string): Promise<TimetableView>;
   archive(id: string, reason: string, actorUserId: string): Promise<void>;
-  /** Cancels one occurrence — a single class called off, not the weekly rule. */
   cancelOccurrence(
     id: string,
     reason: string,
     actorUserId: string,
   ): Promise<ClassOccurrenceView>;
-  /** Moves one occurrence to a new date and time, leaving a trail of both records. */
   rescheduleOccurrence(
     id: string,
     input: { date: string; startTime: string; endTime: string; period: string; reason: string },
     actorUserId: string,
   ): Promise<{ original: ClassOccurrenceView; replacement: ClassOccurrenceView }>;
-  /** Materialises occurrences for every active rule over the coming window. */
   generateOccurrences(horizonDays: number): Promise<{ created: number; scanned: number }>;
-  /** Occurrences for one faculty member across a date range, with derived status. */
   occurrencesForFaculty(
     facultyUserId: string,
     range: { from: string; to: string; courseOfferingId?: string; sectionId?: string },
   ): Promise<ClassOccurrenceView[]>;
-  /** Occurrences for one student's enrolled offerings, for the student portal. */
   occurrencesForStudent(
     studentUserId: string,
     range: { from: string; to: string },
   ): Promise<ClassOccurrenceView[]>;
-  /** Calendar entries (holidays, non-working days). */
   listCalendar(range: { from: string; to: string }): Promise<CalendarView[]>;
   upsertCalendar(
     input: {
@@ -151,7 +126,6 @@ export interface CalendarView {
   note: string | null;
 }
 
-/** The institution's UTC offset, from settings, defaulting to IST. */
 const DEFAULT_UTC_OFFSET_MINUTES = 330;
 
 export function createTimetableService(deps: Deps): TimetableService {
@@ -159,12 +133,10 @@ export function createTimetableService(deps: Deps): TimetableService {
     return toIdOrNull(value) as Types.ObjectId | null;
   }
 
-  /** "YYYY-MM-DD" for a UTC-midnight date, read back without timezone drift. */
   function dateKey(date: Date): string {
     return date.toISOString().slice(0, 10);
   }
 
-  /** Parses "YYYY-MM-DD" into a UTC-midnight instant. */
   function dateOf(value: string): Date {
     return new Date(`${value}T00:00:00.000Z`);
   }
@@ -173,17 +145,14 @@ export function createTimetableService(deps: Deps): TimetableService {
     return new Date(date.getTime() + days * 86_400_000);
   }
 
-  /** Day of week for a UTC-midnight date, in the institution timezone. */
   function dayOfWeekOf(date: Date, utcOffsetMinutes: number): number {
     return new Date(date.getTime() + utcOffsetMinutes * 60_000).getUTCDay();
   }
 
-  /** The institution's offset, read from settings once per operation. */
   async function offsetMinutes(): Promise<number> {
     try {
       const settings = await deps.settings.get();
       const timezone = settings.institution.timezone;
-      // A fixed offset table keeps the domain pure and covers the configured values.
       const known: Record<string, number> = {
         "Asia/Kolkata": 330,
         "Asia/Calcutta": 330,
@@ -196,12 +165,6 @@ export function createTimetableService(deps: Deps): TimetableService {
     }
   }
 
-  /**
-   * Reads the offering, section and faculty labels needed for a timetable row.
-   *
-   * A single aggregation with `$lookup` rather than N+1 reads, because the list endpoint
-   * returns every entry for a term at once.
-   */
   async function decorate(rows: ReadonlyArray<TimetableEntryFields & { _id: unknown }>): Promise<TimetableView[]> {
     if (rows.length === 0) return [];
     const db = deps.mongo.connection.db;
@@ -277,22 +240,6 @@ export function createTimetableService(deps: Deps): TimetableService {
     });
   }
 
-  /**
-   * Rejects a rule that would double-book a person or a room.
-   *
-   * Two checks are made, and neither can be expressed as a unique index because both depend
-   * on *overlapping time ranges* rather than equality:
-   *
-   *  - **Faculty**: one person cannot teach two classes at once. This is the conflict that
-   *    actually matters, because the monitoring service would otherwise chase them for two
-   *    simultaneous registers.
-   *  - **Section**: one group of students cannot be in two rooms. The unique slot index
-   *    catches the same *period*, but not two rules with different period labels and
-   *    overlapping clock times.
-   *
-   * A clash is only a clash when the rules are active, share a term, share the day, and
-   * their effective windows overlap.
-   */
   async function assertNoConflict(
     candidate: {
       facultyUserId: Types.ObjectId;
@@ -317,7 +264,6 @@ export function createTimetableService(deps: Deps): TimetableService {
           { facultyUserId: candidate.facultyUserId },
           { sectionId: candidate.sectionId },
         ],
-        // Effective windows overlap when neither ends before the other begins.
         effectiveFrom: { $lte: candidate.effectiveTo },
         effectiveTo: { $gte: candidate.effectiveFrom },
       },
@@ -338,16 +284,6 @@ export function createTimetableService(deps: Deps): TimetableService {
     }
   }
 
-  /**
-   * Generates occurrences for a window.
-   *
-   * Idempotent by construction: the unique `{ offering, date, period }` index means a second
-   * run inserts nothing, so this can safely run on every boot, after every timetable edit,
-   * and on a schedule without producing duplicates.
-   *
-   * Holidays are **skipped rather than generated-and-cancelled**, so a class never appears to
-   * have existed on a day the institution was closed.
-   */
   async function generateOccurrences(horizonDays: number): Promise<{ created: number; scanned: number }> {
     const offset = await offsetMinutes();
     const today = dateOf(new Date(Date.now() + offset * 60_000).toISOString().slice(0, 10));
@@ -392,8 +328,6 @@ export function createTimetableService(deps: Deps): TimetableService {
         .findOne({ _id: new Types.ObjectId(input.courseOfferingId) });
       if (!offering) throw notFound("Course offering", input.courseOfferingId);
 
-      // The instructor defaults to the offering's assigned faculty, so the common case needs
-      // no extra choice and a slot cannot exist without somebody responsible for it.
       let facultyUserId = oid(input.facultyUserId);
       if (!facultyUserId) {
         const assignment = await deps.mongo.connection.db
@@ -435,8 +369,6 @@ export function createTimetableService(deps: Deps): TimetableService {
       );
 
       const created = await TimetableEntryModel.create(candidate);
-      // Generate immediately so the slot is visible in the monitoring view without waiting
-      // for the next scheduled pass.
       await generateOccurrences(28);
 
       const [view] = await decorate([created.toObject() as TimetableEntryFields & { _id: unknown }]);
@@ -479,11 +411,6 @@ export function createTimetableService(deps: Deps): TimetableService {
         (detail) => `This change clashes: ${detail}`,
       );
 
-      /**
-       * Future occurrences are deleted before the rule is saved, then regenerated after it.
-       * Only occurrences that are still `scheduled`, have no attendance session, and fall on
-       * or after today are removed — everything else is history and is left alone.
-       */
       const today = dateOf(new Date().toISOString().slice(0, 10));
       await ClassOccurrenceModel.deleteMany({
         timetableEntryId: existing._id,
@@ -505,7 +432,6 @@ export function createTimetableService(deps: Deps): TimetableService {
       if (!existing) throw notFound("Timetable entry", id);
       const today = dateOf(new Date().toISOString().slice(0, 10));
 
-      // Future classes from this rule disappear; past ones remain as the record of what ran.
       await ClassOccurrenceModel.deleteMany({
         timetableEntryId: existing._id,
         state: "scheduled",
@@ -555,11 +481,6 @@ export function createTimetableService(deps: Deps): TimetableService {
         throw academicRuleViolation("Attendance has already been recorded for this class");
       }
 
-      /**
-       * The replacement is a new occurrence, not an edit of the old one. The original stays,
-       * marked `rescheduled`, so the academic record shows that the class was moved rather
-       * than pretending it was always on the new day.
-       */
       const replacement = await ClassOccurrenceModel.create({
         timetableEntryId: original.timetableEntryId,
         courseOfferingId: original.courseOfferingId,
@@ -657,7 +578,6 @@ export function createTimetableService(deps: Deps): TimetableService {
       );
       if (!result) throw new Error("Calendar upsert returned no document");
 
-      // A holiday that suspends classes must remove any that were already generated.
       if (input.suspendsClasses) {
         await ClassOccurrenceModel.deleteMany({
           scheduledDate: dateOf(input.date),
@@ -684,12 +604,6 @@ export function createTimetableService(deps: Deps): TimetableService {
     },
   };
 
-  /**
-   * Builds occurrence views with their derived status.
-   *
-   * Defined as a nested function so both the faculty and student paths share one query and
-   * one status derivation; the only difference is the filter.
-   */
   async function occurrencesInRange(
     facultyUserId: string | null,
     range: {

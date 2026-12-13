@@ -31,18 +31,6 @@ import {
 import { formatRelative } from "@/lib/format";
 import { useMarkNotificationsRead, useNotifications } from "@/lib/query/hooks";
 
-/**
- * The topbar notification bell.
- *
- * Shows the eight most recent notifications — a dropdown is the wrong place for a
- * paginated inbox, so the menu ends with a link to the full page. Each entry
- * carries a *type glyph* as well as its text, so the list is scannable without
- * relying on colour, and an unread entry is marked with both a filled dot and a
- * heavier title.
- *
- * The unread count itself is polled by `useUnreadCount` in the topbar; this menu
- * reads the list only when it is opened, so a closed bell costs nothing.
- */
 
 const TYPE_GLYPHS: Record<NotificationType, LucideIcon> = {
   assessment_published: FileText,
@@ -187,5 +175,4 @@ export function NotificationMenu({ unreadCount }: { readonly unreadCount: number
   );
 }
 
-/** Placeholder glyph used when a notification arrives with an unknown type. */
 export const UNKNOWN_NOTIFICATION_GLYPH = Ellipsis;

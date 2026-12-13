@@ -4,24 +4,6 @@ import type {
   NotificationFilters,
 } from "../api/endpoints";
 
-/**
- * Query key factory.
- *
- * Keys are *structured and hierarchical* rather than flat strings, which is what
- * makes invalidation expressible at the granularity the mutation actually
- * affects:
- *
- *   `invalidateQueries({ queryKey: queryKeys.attendance.root })`
- *
- * invalidates the summary, every history page and every subject detail at once,
- * because TanStack Query matches keys by prefix. Invalidating `["attendance"]`
- * after an attendance correction is correct and cheap; invalidating everything
- * is neither. The literal arrays are `as const` so a key is a readonly tuple and
- * cannot be mutated in place by accident.
- *
- * The `…root` entries exist to be used as prefixes and should not be used as
- * query keys themselves.
- */
 export const queryKeys = {
   session: ["session"] as const,
   account: ["me", "account"] as const,

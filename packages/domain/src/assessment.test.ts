@@ -45,11 +45,11 @@ describe("aggregateInternalTotal — default scheme (CT-1 15, CT-2 15, best 2 of
     const { components, internalTotal } = aggregateInternalTotal({
       scheme,
       results: [
-        result("ct1", 20, "graded", 16), // 80% → 12.0
-        result("ct2", 20, "graded", 12), // 60% →  9.0
+        result("ct1", 20, "graded", 16),
+        result("ct2", 20, "graded", 12),
         result("assignments", 10, "graded", 8),
         result("assignments", 10, "graded", 6),
-        result("assignments", 10, "graded", 10), // best two: 10, 8 → 90% → 18.0
+        result("assignments", 10, "graded", 10),
       ],
     });
 
@@ -77,12 +77,11 @@ describe("aggregateInternalTotal — default scheme (CT-1 15, CT-2 15, best 2 of
     const { components } = aggregateInternalTotal({
       scheme: custom,
       results: [
-        result("assignments", 10, "graded", 5), // 50%
-        result("assignments", 100, "graded", 80), // 80% — best
-        result("assignments", 20, "graded", 18), // 90% — best
+        result("assignments", 10, "graded", 5),
+        result("assignments", 100, "graded", 80),
+        result("assignments", 20, "graded", 18),
       ],
     });
-    // Best two by ratio are 90% and 80% → 98 of 120 → 81.67%.
     expect(components[0]?.achievedPercent).toBeCloseTo(81.6667, 3);
   });
 });
@@ -92,7 +91,7 @@ describe("aggregateInternalTotal — missing marks are never silently zero", () 
     const { components, internalTotal } = aggregateInternalTotal({
       scheme,
       results: [
-        result("ct1", 20, "graded", 20), // 100%
+        result("ct1", 20, "graded", 20),
         result("ct2", 20, "not_graded", null),
         result("assignments", 10, "not_graded", null),
       ],
@@ -102,7 +101,6 @@ describe("aggregateInternalTotal — missing marks are never silently zero", () 
     const ct2 = components.find((c) => c.componentKey === "ct2");
 
     expect(ct1?.achievedPercent).toBe(100);
-    // Not graded must not be scored as 0/20 = 0%.
     expect(ct2?.achievedPercent).toBeNull();
     expect(ct2?.pendingCount).toBe(1);
     expect(ct2?.isComplete).toBe(false);
@@ -125,7 +123,6 @@ describe("aggregateInternalTotal — missing marks are never silently zero", () 
 
     const ct1 = components.find((c) => c.componentKey === "ct1");
     expect(ct1?.achievedPercent).toBe(0);
-    // Absent is a decided outcome, not outstanding work.
     expect(ct1?.pendingCount).toBe(0);
     expect(ct1?.isComplete).toBe(true);
     expect(ct1?.notes.join(" ")).toMatch(/counted as zero/i);
@@ -165,7 +162,6 @@ describe("aggregateInternalTotal — missing marks are never silently zero", () 
       scheme: custom,
       results: [result("ct1", 20, "absent", null), result("ct1", 20, "graded", 20)],
     });
-    // Excluded from the denominator but the component can no longer be final.
     expect(components[0]?.achievedPercent).toBe(100);
     expect(components[0]?.isComplete).toBe(false);
   });
@@ -182,7 +178,6 @@ describe("aggregateInternalTotal — best-of interaction with missing work", () 
       ],
     });
     const assignments = components.find((c) => c.componentKey === "assignments");
-    // Best two of three: 8 and 6, absence discarded, component final.
     expect(assignments?.achievedPercent).toBe(70);
     expect(assignments?.isComplete).toBe(true);
   });
@@ -211,7 +206,6 @@ describe("aggregateInternalTotal — best-of interaction with missing work", () 
       ],
     });
     const assignments = components.find((c) => c.componentKey === "assignments");
-    // The absence absorbs the drop allowance, leaving the pending one outstanding.
     expect(assignments?.isComplete).toBe(false);
     expect(assignments?.pendingCount).toBe(1);
     expect(assignments?.achievedPercent).toBe(100);
@@ -250,7 +244,7 @@ describe("aggregateInternalTotal — publication filtering", () => {
       ],
       includeUnpublished: true,
     });
-    expect(internalTotal.achieved).toBe(27); // 90% of 15 + 90% of 15
+    expect(internalTotal.achieved).toBe(27);
   });
 });
 

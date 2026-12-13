@@ -6,58 +6,24 @@ import {
 } from "./domains.js";
 import type { KeyValueStore } from "./store.js";
 
-/**
- * Cache-aside service.
- *
- * The read path is: authorise → read version counters → read the value → verify
- * the value is still safe to serve → serve, or fall through to the loader and
- * store the result. The write path is: commit to MongoDB → bump the version
- * counters that the mutation declared → return the confirmed result.
- *
- * Three details carry most of the weight:
- *
- * 1. **Versions instead of wildcard deletes.** Invalidation is an `INCR`, which is
- *    atomic, costs nothing, and cannot block Redis. See `domains.ts`.
- *
- * 2. **`revalidate` closes the invalidation race.** Between reading the version
- *    and reading the value, a writer may have committed and bumped the version. A
- *    stale value can therefore be served once. For derived dashboards that is
- *    harmless. For anything whose visibility depends on a separate record — most
- *    importantly published assessment results — `revalidate` re-checks the
- *    underlying state and forces a reload when it no longer holds. That is why
- *    unpublished marks cannot be leaked by a cache that was populated earlier.
- *
- * 3. **Degradation is explicit.** When Redis is unavailable, `getOrLoad` calls the
- *    loader directly and marks the result `degraded`, which the API echoes in
- *    response metadata. Nothing silently pretends the cache worked, and no read
- *    path fails because of Redis.
- */
 
 export interface CacheKeyInput {
   readonly group: CacheGroup;
   readonly domain: string;
-  /** Extra discriminators such as a term id or a page number. */
   readonly parts?: ReadonlyArray<string | number | boolean | null | undefined>;
 }
 
 export interface CacheLoadOptions<T> {
   readonly ttlSeconds: number;
   readonly load: () => Promise<T>;
-  /**
-   * Re-checks that a cached value is still safe to serve. Returning `false`
-   * discards the entry and reloads from the origin.
-   */
   readonly revalidate?: (cached: T) => Promise<boolean>;
-  /** Prevents values that must never be cached (partial data, secrets) being stored. */
   readonly cacheable?: (value: T) => boolean;
-  /** Bypasses the cache entirely for this call. */
   readonly skip?: boolean;
 }
 
 export interface CacheResult<T> {
   readonly value: T;
   readonly source: "cache" | "origin";
-  /** True when Redis was unavailable and the origin was consulted directly. */
   readonly degraded: boolean;
 }
 
@@ -78,7 +44,6 @@ export interface CacheServiceOptions {
   readonly enabled: boolean;
   readonly ttlJitterRatio: number;
   readonly logger: Logger;
-  /** Injectable for deterministic tests. */
   readonly random?: () => number;
 }
 
@@ -102,13 +67,6 @@ export class CacheService {
     loaderInFlightCollapsed: 0,
   };
 
-  /**
-   * In-process single-flight map. Two concurrent requests for the same cold key
-   * share one loader invocation, which is what stops a stampede on a popular
-   * dashboard from hitting MongoDB once per waiting request. A distributed lock is
-   * deliberately not used: with N replicas the worst case is N redundant loads,
-   * which costs far less than the operational complexity of a Redis lock.
-   */
   private readonly inFlight = new Map<string, Promise<unknown>>();
 
   constructor(options: CacheServiceOptions) {
@@ -134,14 +92,6 @@ export class CacheService {
     }
   }
 
-  /**
-   * Key layout, with a hash tag so a group's version keys and value keys share a
-   * Redis Cluster slot:
-   *
-   *   {ams:c:<group>}:gen                  group version
-   *   {ams:c:<group>}:dv:<domain>          domain version
-   *   {ams:c:<group>}:g<gen>:d<domain>:v<ver>:<parts>   value
-   */
   private tag(group: CacheGroup): string {
     return `{${this.prefix}:c:${group}}`;
   }
@@ -167,7 +117,6 @@ export class CacheService {
     return `${this.tag(key.group)}:g${groupVersion}:d${encodeURIComponent(key.domain)}:v${domainVersion}${suffix}`;
   }
 
-  /** Generates a TTL with bounded jitter so identical keys do not expire together. */
   public ttlWithJitter(ttlSeconds: number): number {
     if (this.jitterRatio <= 0) return ttlSeconds;
     const spread = ttlSeconds * this.jitterRatio;
@@ -188,25 +137,6 @@ export class CacheService {
     };
   }
 
-  /**
-   * Cache-aside read.
-   *
-   * @example
-   * const result = await cache.getOrLoad(
-   *   { group: CACHE_GROUPS.dashboards, domain: dashboardDomains.student(userId) },
-   *   { ttlSeconds: 180, load: () => buildDashboard(userId) },
-   * );
-   */
-  /**
-   * Reads a plain marker value.
-   *
-   * Distinct from `getOrLoad` because a marker has no origin to fall back to: "this
-   * reminder was already dispatched" is a fact that exists only in Redis. A miss therefore
-   * means "not marked", and an unavailable store means "unknown" — which callers must treat
-   * as permission to proceed, because the database holds the authoritative uniqueness
-   * constraint. Returning `null` on failure rather than throwing keeps a Redis outage from
-   * stopping the work that the marker is only optimising.
-   */
   async get(key: CacheKeyInput): Promise<string | null> {
     if (!this.enabled || !this.store.available) return null;
     try {
@@ -219,18 +149,10 @@ export class CacheService {
     }
   }
 
-  /**
-   * Writes a plain marker value with a TTL.
-   *
-   * Used for short-lived facts such as "reminder stage two was sent for this class". The TTL
-   * is what bounds the damage when a marker is wrong: a stale marker expires and the write is
-   * attempted again, where the database's unique index still refuses a duplicate.
-   */
   async set(key: CacheKeyInput, value: string, ttlSeconds: number): Promise<void> {
     if (!this.enabled || !this.store.available) return;
     try {
       const { groupVersion, domainVersion } = await this.readVersions(key);
-      // The store takes a plain TTL; jitter is applied by the store's own writer.
       await this.store.set(this.valueKey(key, groupVersion, domainVersion), value, ttlSeconds);
     } catch (error) {
       this.counters.errors += 1;
@@ -276,7 +198,6 @@ export class CacheService {
       return { value: await options.load(), source: "origin", degraded: true };
     }
 
-    // Single-flight: collapse concurrent misses for the same logical key.
     const existing = this.inFlight.get(logicalKey);
     if (existing) {
       this.counters.loaderInFlightCollapsed += 1;
@@ -295,7 +216,6 @@ export class CacheService {
       }
       return { value, source: "origin", degraded: false };
     } catch (error) {
-      // A write failure here must not fail the request: the origin value is valid.
       this.counters.errors += 1;
       this.logger.warn({ err: error, group: key.group }, "cache write failed");
       throw error;
@@ -304,7 +224,6 @@ export class CacheService {
     }
   }
 
-  /** Immediate, precise invalidation of known keys, in addition to a version bump. */
   async drop(key: CacheKeyInput): Promise<void> {
     if (!this.enabled || !this.store.available) return;
     try {
@@ -316,14 +235,6 @@ export class CacheService {
     }
   }
 
-  /**
-   * Applies an invalidation plan by incrementing version counters.
-   *
-   * Failures are logged and counted but never propagate: the academic write has
-   * already committed, and refusing to return success because a cache bump failed
-   * would be worse than serving one stale dashboard. A reconciliation sweep
-   * (`cache_reconciliation` job) exists to catch repeatedly failing bumps.
-   */
   async invalidate(plan: InvalidationPlan): Promise<void> {
     if (!this.enabled) return;
     const merged = mergeInvalidationPlans(plan);
@@ -354,11 +265,6 @@ export class CacheService {
     this.counters.invalidations += applied;
   }
 
-  /**
-   * Removes every key under the prefix. Administrative tooling only — it uses a
-   * bounded `SCAN` and reports how many keys it removed so a caller can tell the
-   * difference between "nothing to purge" and "budget exhausted".
-   */
   async purgeAll(maxKeys = 10_000): Promise<number> {
     if (!this.enabled || !this.store.available) return 0;
     const removed = await this.store.deleteByPrefix(`${this.prefix}:c:`, maxKeys);

@@ -9,32 +9,10 @@ import {
   type PaginationMeta,
 } from "@ams/contracts";
 
-/**
- * The API client.
- *
- * Every request the browser makes goes through here, for four reasons:
- *
- *  1. **Same-origin only.** The base path is relative (`/api/v1`) and `next.config.ts`
- *     rewrites it to `API_ORIGIN`. The session cookie is therefore first-party and
- *     there is no CORS preflight in the browser path.
- *  2. **CSRF is not optional.** The API authenticates with a cookie, so every
- *     mutating request must echo the readable `ams_csrf` cookie in the
- *     `x-csrf-token` header. Injecting it in one place means a mutation cannot
- *     forget it — and a mutation that forgets it receives a 403, which is a
- *     confusing bug to diagnose from the call site.
- *  3. **Failures are typed.** Any failure — HTTP error envelope, a proxy's HTML
- *     502 page, a timeout, a dropped connection — is normalised into `ApiError`
- *     carrying `{ code, message, issues, status, requestId }`. Call sites branch on
- *     `SESSION_EXPIRED` or `VALIDATION_FAILED` instead of pattern-matching prose.
- *  4. **Every request is correlatable.** A `x-request-id` is generated client-side
- *     and echoed by the API, so a student can quote one identifier and an operator
- *     can find both halves of the exchange.
- */
 
 export const API_BASE_PATH = "/api/v1";
 export const DEFAULT_TIMEOUT_MS = 20_000;
 
-/** Failure codes are the contract's codes plus the two the network can add. */
 export type ApiFailureCode = ApiErrorCode | "NETWORK_ERROR" | "TIMEOUT";
 
 const FALLBACK_CODE_BY_STATUS: Record<number, ApiErrorCode> = {
@@ -76,7 +54,6 @@ export class ApiError extends Error {
     this.details = input.details ?? {};
   }
 
-  /** True when the session is gone and the user must sign in again. */
   get isAuthenticationFailure(): boolean {
     return (
       this.code === "SESSION_EXPIRED" ||
@@ -85,7 +62,6 @@ export class ApiError extends Error {
     );
   }
 
-  /** True when the account is authenticated but not allowed to do this. */
   get isPermissionFailure(): boolean {
     return (
       this.code === "PERMISSION_DENIED" ||
@@ -104,12 +80,10 @@ export class ApiError extends Error {
     return this.code === "VALIDATION_FAILED" || this.issues.length > 0;
   }
 
-  /** The message for one field, for mapping a 422 onto a form control. */
   fieldError(path: string): string | undefined {
     return this.issues.find((issue) => issue.path === path)?.message;
   }
 
-  /** `details.retryAfterSeconds`, when the API rate-limited the request. */
   get retryAfterSeconds(): number | null {
     const value = this.details["retryAfterSeconds"];
     return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -155,15 +129,6 @@ function parseDetails(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-/**
- * Builds the typed error from a failed response.
- *
- * A non-JSON body is the expected shape of a *proxy* failure: an upstream 502
- * from nginx or a Next rewrite failure returns an HTML error page, not an API
- * envelope. Parsing it would throw a `SyntaxError` that hides the real problem, so
- * the status alone is used to synthesise `INTERNAL_ERROR` with a message that says
- * what actually happened.
- */
 export function errorFromResponse(
   status: number,
   body: unknown,
@@ -204,7 +169,6 @@ export function errorFromResponse(
   });
 }
 
-/** Reads a cookie the application is allowed to see (never the session cookie). */
 export function readCookie(name: string): string | null {
   if (typeof document === "undefined") return null;
   const prefix = `${name}=`;
@@ -218,7 +182,6 @@ export function readCookie(name: string): string | null {
 export type QueryPrimitive = string | number | boolean | null | undefined;
 export type QueryInput = Record<string, QueryPrimitive | readonly QueryPrimitive[]>;
 
-/** Serialises query parameters, dropping absent values and repeating arrays. */
 export function buildQueryString(query: QueryInput | undefined): string {
   if (!query) return "";
   const params = new URLSearchParams();
@@ -248,7 +211,6 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
   readonly headers?: Record<string, string>;
-  /** Sent as `Idempotency-Key`; the API replays the stored response on retry. */
   readonly idempotencyKey?: string;
 }
 
@@ -265,13 +227,6 @@ export interface PaginatedResult<T> {
 
 const SAFE_METHODS = new Set<HttpMethod>(["GET"]);
 
-/**
- * A timeout and a caller-supplied cancellation must both abort the same fetch.
- * `AbortSignal.any` would express this directly, but it is not available in every
- * supported browser, so the signals are combined by hand and the timeout is
- * distinguished from a caller abort by a flag — the two need different handling:
- * a timeout is a `TIMEOUT` error, a caller abort is silence.
- */
 async function performFetch(
   url: string,
   init: RequestInit,
@@ -315,7 +270,6 @@ async function performFetch(
   }
 }
 
-/** Issues a request and returns the raw `{ data, meta }` envelope. */
 export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
@@ -345,8 +299,6 @@ export async function apiRequest<T>(
     {
       method,
       headers,
-      // The session cookie is HTTP-only; `include` is what attaches it. `no-store`
-      // keeps a browser or intermediary from caching an authenticated response.
       credentials: "include",
       cache: "no-store",
       ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
@@ -368,8 +320,6 @@ export async function apiRequest<T>(
   if (!response.ok) throw errorFromResponse(response.status, parsed, requestId);
 
   if (parsed === null) {
-    // A 204, or a success with no body. Callers that expect a payload validate it
-    // themselves; this is not an error condition.
     if (response.status === 204) return { data: undefined as T };
     throw new ApiError({
       code: "INTERNAL_ERROR",
@@ -391,17 +341,11 @@ export async function apiRequest<T>(
   return parsed as ApiEnvelope<T>;
 }
 
-/** Issues a request and unwraps `data`. */
 export async function apiData<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const envelope = await apiRequest<T>(path, options);
   return envelope.data;
 }
 
-/**
- * Issues a request for a paginated collection and unwraps the pagination block.
- * A missing `meta.pagination` is treated as an error rather than defaulted,
- * because a page control built on a guessed total is worse than a visible failure.
- */
 export async function apiPaginated<T>(
   path: string,
   options: RequestOptions = {},

@@ -3,15 +3,6 @@ import type { ReactNode } from "react";
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Badge.
- *
- * Outline by default and never a filled pill: in a dense administrative surface a
- * row of saturated lozenges competes with the data. The `tone` prop maps onto the
- * semantic palette, and `glyph` lets a caller attach a shape so the meaning does
- * not depend on hue — the brief forbids colour-only status, and a badge is exactly
- * where that rule is easiest to break.
- */
 const badgeVariants = cva(
   [
     "inline-flex items-center gap-1 rounded-sm border px-1.5 py-px",
@@ -45,7 +36,6 @@ const badgeVariants = cva(
 );
 
 export interface BadgeProps extends VariantProps<typeof badgeVariants> {
-  /** Optional leading shape; keeps the meaning legible without colour. */
   readonly glyph?: ReactNode;
   readonly className?: string;
   readonly children: ReactNode;

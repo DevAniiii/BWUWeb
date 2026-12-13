@@ -8,20 +8,6 @@ import {
 
 import type { CacheStats } from "./cache/cache.js";
 
-/**
- * Prometheus metrics.
- *
- * `prom-client` is used rather than a hand-rolled exposition format: histogram
- * bucketing, label escaping and exposition semantics are easy to get subtly wrong,
- * and a metrics pipeline that lies is worse than none. The metric names are part
- * of the operational contract with the Grafana dashboard in
- * `infrastructure/monitoring`, so they are defined in exactly one place.
- *
- * Cardinality is controlled deliberately: the `route` label is the **matched route
- * pattern** (`/api/v1/attendance/sessions/:id`), never the raw URL. Labelling by
- * raw URL would create one time series per record id and eventually take down the
- * monitoring system — a well-known and self-inflicted outage.
- */
 
 export interface Metrics {
   readonly registry: Registry;
@@ -61,8 +47,6 @@ export function createMetrics(options: { serviceName: string; collectDefaults?: 
     name: "ams_http_request_duration_seconds",
     help: "HTTP request latency in seconds.",
     labelNames: ["method", "route", "status"] as const,
-    // Buckets span the range that matters for this product: a cached dashboard read
-    // sits under 80 ms while an uncached report generation can reach a second.
     buckets: [0.01, 0.025, 0.05, 0.08, 0.15, 0.3, 0.5, 1, 2, 5],
     registers: [registry],
   });

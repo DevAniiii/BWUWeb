@@ -6,27 +6,6 @@ import { Button, buttonVariants } from "@ams/ui";
 
 import { ApiError } from "@/lib/api/client";
 
-/**
- * The error state for a failed query.
- *
- * ## Why one component rather than a paragraph per page
- *
- * A failed request has four genuinely different causes, and telling a user the wrong one
- * wastes their time: they ring the helpdesk about a network problem that would have
- * fixed itself, or they retry a permission error forever.
- *
- *  - **Network / timeout** — the server could not be reached. A retry is the right
- *    action and is offered prominently.
- *  - **Session expired** — the session is gone; the only useful action is to sign in
- *    again, and the app must not pretend a retry will help.
- *  - **Permission denied** — retrying cannot help. The message explains that the
- *    capability is missing rather than implying the user did something wrong.
- *  - **Anything else** — a genuine server fault, with the correlation id surfaced so a
- *    support ticket is actionable.
- *
- * The correlation id is shown for every case. It is the one piece of information that
- * connects what the user saw to what the server logged.
- */
 export function QueryErrorState({
   error,
   onRetry,
@@ -64,10 +43,6 @@ export function QueryErrorState({
               Try again
             </Button>
           ) : null}
-          {/*
-            A full navigation rather than a client push: the session is gone, so every
-            cached query in memory is invalid as well.
-          */}
           {described.code === "SESSION_EXPIRED" || described.code === "UNAUTHENTICATED" ? (
             <a href="/sign-in" className={buttonVariants({ variant: "primary", size: "sm" })}>
               Sign in again

@@ -16,19 +16,6 @@ import { conflict, invalidStateTransition, notFound } from "../../infra/errors/a
 import { requireIso, toId, toUserRef } from "../../infra/serialisation.js";
 import { DEFAULT_JOB_MAX_ATTEMPTS, JobModel, type JobFields } from "./job.model.js";
 
-/**
- * The job service.
- *
- * Everything here operates on the MongoDB record, because that is the authoritative
- * state. See `job.model.ts` for why, and `docs/adr/0007-background-job-execution.md`
- * for the full reasoning.
- *
- * The one operation worth reading closely is `claimNext`. It is a **single** atomic
- * `findOneAndUpdate` that transitions a job from `queued` to `running` and stamps the
- * lease in the same operation. A read-then-write — find an eligible job, then update
- * it — would let two workers observe the same job and both execute it, which for an
- * attendance-shortage notification means every student is told twice.
- */
 
 export interface EnqueueJobInput {
   readonly type: JobType;
@@ -51,12 +38,10 @@ export class JobServiceError extends Error {
   }
 }
 
-/** A lean job document, as returned by a claim. */
 export type JobRecord = JobFields & { _id: Types.ObjectId };
 
 export interface JobsService {
   enqueue(input: EnqueueJobInput): Promise<{ id: string; coalesced: boolean }>;
-  /** Returns a lean record: the declared fields plus the document identifier. */
   claimNext(leaseOwner: string, leaseMs: number): Promise<JobRecord | null>;
   complete(jobId: string, resultSummary: Record<string, unknown>): Promise<void>;
   fail(jobId: string, error: unknown, failureCode?: string): Promise<{ willRetry: boolean; attempts: number }>;
@@ -67,27 +52,16 @@ export interface JobsService {
   retry(jobId: string, input: RetryJobRequest, actorUserId: string): Promise<JobDto>;
   cancel(jobId: string, actorUserId: string): Promise<JobDto>;
   queueHealth(): Promise<JobQueueHealth>;
-  /** Retention: removes terminal records older than the configured window. */
   pruneOldJobs(retentionDays: number): Promise<number>;
   toDto(document: JobFields & { _id: unknown }): JobDto;
 }
 
-/**
- * Exponential backoff with jitter.
- *
- * Exported because it is the one piece of arithmetic here worth testing directly, and
- * because a retry schedule that is wrong is a self-inflicted outage: without jitter,
- * a batch of jobs that failed at the same instant retries at the same instant forever.
- *
- * `base * 2^attempts`, capped, spread by ±20%.
- */
 export function backoffDelayMs(attempts: number, baseMs = 30_000, capMs = 30 * 60_000): number {
   const exponential = Math.min(capMs, baseMs * 2 ** Math.max(0, attempts - 1));
   const jitter = exponential * 0.2 * (Math.random() * 2 - 1);
   return Math.max(1_000, Math.round(exponential + jitter));
 }
 
-/** True when the attempt budget is exhausted, which makes the failure terminal. */
 export function isTerminalFailure(attempts: number, maxAttempts: number): boolean {
   return attempts >= maxAttempts;
 }
@@ -109,8 +83,6 @@ export function createJobsService(deps: Deps): JobsService {
       failureCode: document.failureCode,
       createdBy: toUserRef({ _id: document.createdByUserId }),
       requestId: document.requestId,
-      // `payload` is deliberately omitted: it may contain a storage path or an
-      // identifier list that should not be enumerable through the admin API.
       payloadSummary: document.payloadSummary ?? {},
       resultSummary: document.resultSummary,
       createdAt: requireIso(document.createdAt),
@@ -122,13 +94,6 @@ export function createJobsService(deps: Deps): JobsService {
     return value ? requireIso(value) : null;
   }
 
-  /**
-   * Enqueues a job, collapsing an equivalent live job when a `dedupeKey` is supplied.
-   *
-   * The partial unique index is what actually enforces this; a duplicate insert is
-   * caught and reported as `coalesced` rather than surfacing as an error, so a caller
-   * that fans out the same notification twice does not have to know.
-   */
   async function enqueue(input: EnqueueJobInput): Promise<{ id: string; coalesced: boolean }> {
     const document = {
       type: input.type,
@@ -167,14 +132,6 @@ export function createJobsService(deps: Deps): JobsService {
     }
   }
 
-  /**
-   * Atomically claims the next eligible job.
-   *
-   * `findOneAndUpdate` with a filter on `status: 'queued'` is the whole concurrency
-   * story: MongoDB applies the update to exactly one matching document, so of N
-   * workers racing, exactly one transitions the job to `running`. The losers match
-   * nothing and move on. There is no window between observing and claiming.
-   */
   async function claimNext(leaseOwner: string, leaseMs: number): Promise<JobRecord | null> {
     const now = new Date();
     const claimed = await JobModel.findOneAndUpdate(
@@ -189,7 +146,6 @@ export function createJobsService(deps: Deps): JobsService {
         $inc: { attempts: 1 },
       },
       {
-        // Priority first, then the job that has been waiting longest.
         sort: { priority: -1, runAt: 1 },
         new: true,
       },
@@ -216,14 +172,6 @@ export function createJobsService(deps: Deps): JobsService {
     );
   }
 
-  /**
-   * Records a failure and schedules a retry, or marks the job terminally failed.
-   *
-   * The error message is truncated and stored on the record so an operator can see
-   * *why* without trawling logs. It is the handler's responsibility to have redacted
-   * credentials before throwing; the truncation here is the last line of defence
-   * against a driver dumping an entire connection string into the field.
-   */
   async function fail(
     jobId: string,
     error: unknown,
@@ -283,13 +231,6 @@ export function createJobsService(deps: Deps): JobsService {
     );
   }
 
-  /**
-   * Returns jobs whose worker died to the queue.
-   *
-   * A job is stale when it is `running` but its lease has expired. It goes back to
-   * `queued` only if it still has attempts left; otherwise it is failed, because
-   * retrying forever would hide a handler that panics on every input.
-   */
   async function recoverStaleLeases(): Promise<number> {
     const now = new Date();
     const stale = await JobModel.find({
@@ -374,14 +315,6 @@ export function createJobsService(deps: Deps): JobsService {
     };
   }
 
-  /**
-   * Requeues a job.
-   *
-   * Only a terminal job may be retried — a queued or running job is already going to
-   * run, and resetting it would duplicate the work. `resetAttempts` is offered because
-   * the most common reason a job needs a manual retry is that it failed for a
-   * transient reason after exhausting its budget.
-   */
   async function retry(jobId: string, input: RetryJobRequest, actorUserId: string): Promise<JobDto> {
     const job = await JobModel.findById(jobId);
     if (!job) throw notFound("Job", jobId);
@@ -455,7 +388,6 @@ export function createJobsService(deps: Deps): JobsService {
       running,
       failed,
       oldestQueuedAt: oldest?.runAt ? requireIso(oldest.runAt) : null,
-      // The transport is a wake-up signal only; MongoDB holds the state either way.
       transport: deps.env.JOBS_INLINE ? "inline" : "redis",
       workerLastSeenAt: running > 0 ? new Date().toISOString() : null,
     };

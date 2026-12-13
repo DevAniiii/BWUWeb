@@ -14,18 +14,6 @@ import type { ReactNode } from "react";
 import type { AttendanceStanding, AttendanceStatus, ResultStatus } from "@ams/contracts";
 import { cn } from "./lib/cn.js";
 
-/**
- * StatusIndicator — status as glyph + label + tint.
- *
- * The brief forbids conveying status by colour alone, and this is the component
- * that makes that rule structural rather than a convention. Each status owns a
- * *distinct silhouette* (tick, cross, clock, shield, dash) as well as a tint, so
- * the indicator survives greyscale printing, the most common form of colour
- * vision deficiency, and a screenshot pasted into an email.
- *
- * Attendance is also printed from the attendance page, which is why the glyph is
- * an inline SVG rather than a background image.
- */
 
 type Tone = "sufficient" | "warning" | "short" | "neutral" | "accent";
 
@@ -49,10 +37,8 @@ export interface StatusIndicatorProps {
   readonly glyph: ReactNode;
   readonly label: string;
   readonly tone: Tone;
-  /** `chip` is the default inline form; `dot` is glyph-only with an accessible name. */
   readonly variant?: "chip" | "plain";
   readonly className?: string;
-  /** Extra detail appended after the label, e.g. "· next 4 classes". */
   readonly detail?: string;
 }
 
@@ -101,11 +87,6 @@ const STANDING_LABELS: Record<AttendanceStanding, string> = {
   no_data: "No classes yet",
 };
 
-/**
- * Attendance standing. Each standing gets a different glyph shape:
- * tick, warning triangle, filled octagon, and an empty dashed circle for "we do
- * not know yet", which is visibly *not* the same as a zero.
- */
 export function StandingIndicator({
   standing,
   className,
@@ -157,11 +138,6 @@ const ATTENDANCE_LABELS: Record<AttendanceStatus, string> = {
   excused: "Excused",
 };
 
-/**
- * A single attendance mark. `null` means the session carries no per-student
- * record, which happens for exactly one reason — the class was cancelled — so it
- * is labelled as such rather than shown as missing data.
- */
 export function AttendanceStatusIndicator({
   status,
   cancelled = false,
@@ -210,11 +186,6 @@ const RESULT_LABELS: Record<ResultStatus, string> = {
   not_graded: "Not graded",
 };
 
-/**
- * An assessment outcome. `graded` is the only state that carries a mark; the
- * other three are rendered with their own glyph and wording so "not graded" can
- * never be mistaken for a zero.
- */
 export function ResultStatusIndicator({
   status,
   className,

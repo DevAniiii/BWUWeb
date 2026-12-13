@@ -15,21 +15,6 @@ import { createApiRouter } from "./routes.js";
 import type { ModuleDeps } from "./modules/module-deps.js";
 import type { PasswordHasher } from "./infra/crypto/password.js";
 
-/**
- * Application assembly.
- *
- * The middleware order is part of the security model and is therefore fixed here
- * rather than left to the routers:
- *
- *   request id → security headers/CORS/cookies → body parsing → timing → timeout
- *   → routes → 404 → error handler
- *
- * A request therefore cannot reach a handler before it has a correlation id (so
- * every log line and audit entry can be joined), has passed the header and body
- * limits, and is subject to a deadline. The error handler is installed last so that
- * anything thrown anywhere upstream — including by another middleware — leaves
- * through one exit that knows what is safe to disclose.
- */
 
 export interface AppDependencies {
   readonly env: Env;
@@ -37,28 +22,25 @@ export interface AppDependencies {
   readonly metrics: Metrics;
   readonly deps: ModuleDeps;
   readonly passwordHasher: PasswordHasher;
-  /** Extra routers mounted before the versioned API, e.g. probes and `/docs`. */
   readonly operationalRouters?: Array<{ path: string; router: express.Router }>;
+  /**
+   * Middleware installed before the API router.
+   *
+   * Used by the serverless entry to install the opportunistic attendance-monitoring trigger.
+   * It must precede the router: Express only runs middleware that a preceding handler passes
+   * on to, and a route handler that writes a response never calls `next()`.
+   */
+  readonly preRouteMiddleware?: readonly express.RequestHandler[];
 }
 
 export function createApp(dependencies: AppDependencies): Express {
   const { env, logger, metrics, deps, passwordHasher } = dependencies;
   const app = express();
 
-  // Helmet, CORS, cookie parsing, the body limit and the parser error translation.
   applySecurityMiddleware(app, { env, logger });
 
-  // Correlation id first: every subsequent log line and error body carries it.
   app.use(requestIdMiddleware());
 
-  /**
-   * Compression is enabled for JSON only, and with a threshold that excludes the
-   * small responses where compressing costs more CPU than it saves bandwidth.
-   *
-   * `x-no-compression` is honoured so a client that knows it cannot handle a
-   * compressed stream (rare, but some institutional proxies are configured badly)
-   * can opt out rather than receive a body it will fail to decode.
-   */
   app.use(
     compression({
       threshold: 1024,
@@ -71,11 +53,6 @@ export function createApp(dependencies: AppDependencies): Express {
 
   app.use(serverTimingMiddleware());
 
-  /**
-   * Health and documentation are mounted before the versioned API so they are
-   * reachable even if a module router fails to construct — an orchestrator must
-   * still be able to ask whether the process is alive.
-   */
   for (const { path, router } of dependencies.operationalRouters ?? []) {
     app.use(path, router);
   }
@@ -94,17 +71,24 @@ export function createApp(dependencies: AppDependencies): Express {
     }),
   );
 
+  /**
+   * Platform-specific middleware, mounted before the routes.
+   *
+   * Order matters here: Express only runs middleware that a preceding handler passes on to.
+   * A route handler that writes a response and returns does not call `next()`, so anything
+   * registered after the router would never run for any matched route. The serverless
+   * monitoring trigger therefore has to be installed *before* the router to observe traffic
+   * at all.
+   */
+  for (const middleware of dependencies.preRouteMiddleware ?? []) {
+    app.use(middleware);
+  }
+
   app.use(env.API_BASE_PATH, createApiRouter({ deps, passwordHasher }));
 
-  /**
-   * Prometheus exposition. Mounted under the API prefix as well as at the root so a
-   * scrape configuration works whether or not the reverse proxy strips a prefix.
-   */
   const metricsHandler: express.RequestHandler = (_request, response, next) => {
     void (async () => {
       try {
-        // Gauges are refreshed from live sources at scrape time rather than on every
-        // request, so the cost is paid once per scrape instead of continuously.
         metrics.recordCacheStats(deps.cache.stats());
         metrics.setRateLimitDegraded(deps.rateLimiter.metrics().rateLimitDegradedTotal);
         const mongoUp = await deps.mongo.ping();

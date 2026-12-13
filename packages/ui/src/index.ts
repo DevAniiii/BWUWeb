@@ -1,11 +1,3 @@
-/**
- * @ams/ui — the shared presentation layer.
- *
- * The barrel is curated rather than a dump: only components that more than one
- * portal screen needs live here, and each is accessible, typed, and takes
- * `className` through `cn()`. Feature-specific composition (a shortage table, a
- * marks grid, a session card) belongs to the feature, not to this package.
- */
 
 export { cn } from "./lib/cn.js";
 

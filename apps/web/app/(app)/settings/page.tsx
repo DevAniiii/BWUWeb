@@ -21,17 +21,6 @@ import {
 import { formatDateTime, formatUserAgent } from "@/lib/format";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 
-/**
- * Account settings.
- *
- * Three things a person needs control over in an institutional system: their password,
- * the devices currently signed in as them, and how the interface looks.
- *
- * The session list is the security-relevant one. Seeing "Chrome on Windows, Kolkata,
- * yesterday" and having a revoke button beside it is what makes an unexpected session
- * actionable, and "sign out everywhere" is offered for the case where the credential is
- * believed compromised.
- */
 type PasswordValues = z.input<typeof changePasswordRequestSchema>;
 
 export default function SettingsPage() {

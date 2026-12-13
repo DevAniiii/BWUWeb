@@ -1,10 +1,3 @@
-/**
- * Attendance module.
- *
- * The router is the only HTTP surface; the two services are exported so the
- * dashboard and report modules can compose them instead of re-implementing an
- * aggregation. The models are exported for index migrations and integration tests.
- */
 
 export { createAttendanceRouter } from "./attendance.routes.js";
 

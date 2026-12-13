@@ -37,26 +37,6 @@ import {
 } from "@/lib/query/hooks";
 import { formatMark, formatPercentage } from "@/lib/format";
 
-/**
- * Marks entry.
- *
- * ## Spreadsheet behaviour, and where it stops
- *
- * The grid is built for the way marks actually arrive: a faculty member reads a
- * spreadsheet of 60 values and types them down a column. So:
- *
- *  - `Enter` and the arrow keys move between rows; the next cell is focused automatically,
- *    which is what makes a column of 60 values painless.
- *  - **Paste a column.** Pasting a newline-separated list into any cell distributes the
- *    values downwards from that row. This is the single biggest time saver, and it is why
- *    the handler is written by hand rather than relying on a component library.
- *  - Validation is per cell and immediate, using the *same* `validateMark` function the
- *    server uses, so a value the grid accepts cannot be rejected on save.
- *
- * What it deliberately does not do: it never coerces a blank to zero. Leaving a cell empty
- * means "not graded yet", which is a different academic fact from a zero, and the status
- * selector beside it is how the distinction is expressed.
- */
 type DraftRow = {
   status: ResultStatus;
   marks: string;
@@ -85,14 +65,12 @@ export function MarksEntryScreen() {
   const save = useSaveMarks();
   const publish = usePublishAssessment();
 
-  // Default to the first assessment once the list arrives.
   useEffect(() => {
     if (!assessmentId && list.data && list.data.data.length > 0) {
       setAssessmentId(list.data.data[0]?.id ?? null);
     }
   }, [assessmentId, list.data]);
 
-  // Seed the draft from the server grid.
   useEffect(() => {
     if (!grid.data) return;
     const next: Record<string, DraftRow> = {};
@@ -127,7 +105,6 @@ export function MarksEntryScreen() {
     return () => window.removeEventListener("beforeunload", handler);
   }, [isDirty]);
 
-  /** Cell-level validation, mirroring the server exactly. */
   const errorFor = useCallback(
     (row: DraftRow): string | null => {
       if (row.status !== "graded") {
@@ -193,7 +170,7 @@ export function MarksEntryScreen() {
           );
         }
       } catch {
-        // The global handler reported it; the draft survives.
+        void 0;
       }
     },
     [assessmentId, draft, grid.data, invalidCount, save],
@@ -333,8 +310,6 @@ export function MarksEntryScreen() {
                         setDraft((prev) => ({
                           ...prev,
                           [row.studentUserId]: {
-                            // Choosing a non-graded status clears the mark, because the API
-                            // rejects a mark on a row whose status is not `graded`.
                             status: value as ResultStatus,
                             marks: value === "graded" ? prev[row.studentUserId]?.marks ?? "" : "",
                           },
@@ -358,8 +333,6 @@ export function MarksEntryScreen() {
                         }))
                       }
                       onKeyDown={(event) => {
-                        // Enter moves to the next row's mark field: the whole point of a
-                        // grid is not having to reach for the pointer between values.
                         if (event.key !== "Enter") return;
                         event.preventDefault();
                         const next = rows[index + 1];

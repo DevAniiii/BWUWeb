@@ -44,23 +44,9 @@ import {
   type AcademicUpdateInput,
 } from "./academic.service.js";
 
-/**
- * Academic structure routes.
- *
- * A handler performs no business logic: it reads the validated payload, calls one
- * service method and shapes the response. That keeps the authorisation order
- * (`authenticate` → `requirePermission` → `validate` → handler) identical on every
- * route and means a route can never accidentally reach the database before its
- * caller has been checked.
- *
- * Archive takes a reason because the audit entry for an archived record must say
- * why: structural records are never deleted, so the reason is the only record of
- * intent that survives.
- */
 
 const archiveRequestSchema = z.object({ reason: reasonSchema });
 
-/** Forwards a rejected handler promise into Express's error pipeline. */
 const handle =
   (fn: (req: Request, res: Response) => Promise<void>): RequestHandler =>
   (req, res, next) => {
@@ -134,7 +120,6 @@ export function createAcademicRouter(deps: Deps): Router {
     },
   ];
 
-  // The whole tree in one response; any authenticated role with structure read.
   router.get(
     "/academic/structure",
     deps.authenticate,

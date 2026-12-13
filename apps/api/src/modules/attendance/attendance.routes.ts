@@ -22,17 +22,6 @@ import type { RequestAuditContext } from "./attendance.service.js";
 import { createAttendanceService } from "./attendance.service.js";
 import { createAttendanceSummaryService } from "./attendance-summary.service.js";
 
-/**
- * Attendance routes.
- *
- * The student-facing endpoints are mounted under `/me/attendance/*` and derive the
- * student's identity from the session alone — **never** from a route parameter, a
- * query string or a request body. That is the whole reason they live at a separate
- * path from the faculty endpoints: a URL that cannot express "another student's id"
- * cannot be manipulated into returning one. Every handler below calls
- * `principalOf(request)` and passes `principal.userId`; there is deliberately no
- * parameter to misuse.
- */
 
 const offeringIdParamSchema = idParamSchema;
 const sessionIdParamSchema = idParamSchema;
@@ -43,7 +32,6 @@ export function createAttendanceRouter(deps: Deps): Router {
   const attendance = createAttendanceService(deps);
   const summaries = createAttendanceSummaryService(deps);
 
-  /** Audit context shared by every mutating handler. */
   function auditContextOf(request: Request): RequestAuditContext {
     const userAgent = request.headers["user-agent"];
     return {
@@ -53,7 +41,6 @@ export function createAttendanceRouter(deps: Deps): Router {
     };
   }
 
-  // ————————————————————————————— sessions —————————————————————————————
 
   router.get(
     "/attendance/sessions",
@@ -118,12 +105,6 @@ export function createAttendanceRouter(deps: Deps): Router {
     },
   );
 
-  /**
-   * Saves a roster, creating the session first when the client did not pre-create
-   * one. `mode: "draft"` persists marks that students never see; `mode: "submit"`
-   * makes them authoritative. The body's `records` payload is the same either way,
-   * so faculty can mark a class and decide afterwards whether to submit.
-   */
   router.put(
     "/attendance/sessions/:id/records",
     deps.requireCsrf,
@@ -151,13 +132,6 @@ export function createAttendanceRouter(deps: Deps): Router {
     },
   );
 
-  /**
-   * Records a roster against a session identified by the payload rather than the
-   * path, so the marking screen can submit a class it has not yet created without a
-   * second round trip. The unique index on `{courseOfferingId, date, slot}` is what
-   * makes this safe: a retry that lost its response collides instead of creating a
-   * duplicate session.
-   */
   router.post(
     "/attendance/records",
     deps.requireCsrf,
@@ -283,7 +257,6 @@ export function createAttendanceRouter(deps: Deps): Router {
     },
   );
 
-  // ————————————————————————————— offering reports —————————————————————————————
 
   router.get(
     "/attendance/offerings/:id/report",
@@ -316,8 +289,6 @@ export function createAttendanceRouter(deps: Deps): Router {
           const { id } = request.validated?.params as { id: string };
           const query = queryOf<ReturnType<typeof offeringRosterQuerySchema.parse>>(request);
           const principal = principalOf(request);
-          // The scope guard runs before the roster is read, so an unauthorised caller
-          // learns nothing about whether the offering exists.
           await attendance.assertOfferingReadable(id, principal);
           const { createCoursesService } = await import("../courses/courses.service.js");
           const courses = createCoursesService(deps);
@@ -346,8 +317,6 @@ export function createAttendanceRouter(deps: Deps): Router {
             principalOf(request),
             auditContextOf(request),
           );
-          // A CSV response is never cached: it contains personal academic data and the
-          // query behind it varies by the caller's scope.
           response.setHeader("Content-Type", "text/csv; charset=utf-8");
           response.setHeader(
             "Content-Disposition",
@@ -362,8 +331,6 @@ export function createAttendanceRouter(deps: Deps): Router {
     },
   );
 
-  // ————————————————————————————— student self-service —————————————————————————————
-  // Identity comes from the session only. There is intentionally no `:studentId`.
 
   router.get(
     "/me/attendance/summary",

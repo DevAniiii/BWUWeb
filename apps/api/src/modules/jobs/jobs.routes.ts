@@ -12,14 +12,6 @@ import { bodyOf, idParamSchema, queryOf, validateBody, validateParams, validateQ
 import { sendPaginated, sendSuccess } from "../../infra/http/respond.js";
 import { createJobsService } from "./jobs.service.js";
 
-/**
- * Background job administration.
- *
- * Read and control, never "run now with arbitrary input": a job definition is created
- * by the module that owns the work (an import, a report), so this router can only
- * inspect, retry and cancel. That is what keeps the queue from becoming a remote code
- * execution surface — the payload is never accepted from a request body.
- */
 export function createJobsRouter(deps: Deps): Router {
   const router = Router();
   const jobs = createJobsService(deps);
@@ -42,13 +34,6 @@ export function createJobsRouter(deps: Deps): Router {
     },
   );
 
-  /**
-   * Queue health.
-   *
-   * Mounted before `/:id` so the literal path is not captured by the parameterised
-   * route — the kind of ordering bug that produces a confusing 404 on a path that
-   * exists.
-   */
   router.get(
     "/admin/jobs/health",
     deps.authenticate,

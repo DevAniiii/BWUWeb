@@ -30,34 +30,6 @@ import { QueryErrorState } from "@/components/states/query-error";
 import { useStudentAssessments } from "@/lib/query/hooks";
 import { formatDate, formatMark, formatPercentage } from "@/lib/format";
 
-/**
- * Internal assessments.
- *
- * ## The rule this page exists to honour
- *
- * The brief is explicit: *never represent missing marks as zero*, and distinguish five
- * states. Those five states are genuinely different academic facts, and the API returns
- * them as such:
- *
- * | State | What it means | What this page shows |
- * |---|---|---|
- * | `graded` | Assessed, and this is the mark | `17 / 20`, in tabular figures |
- * | `absent` | Did not sit it — a decision was made | "Absent", muted, no number |
- * | `not_submitted` | Did not hand it in | "Not submitted", no number |
- * | `not_graded` | **Not assessed yet — unknown** | "Not graded", no number |
- * | not published | Faculty has not published it | the assessment does not appear at all |
- *
- * A zero that *was* awarded is `graded` with `marks: 0` and renders as "0 / 20". That is
- * the only path by which a zero can appear on this page, which is exactly the property
- * the brief asks for.
- *
- * ## Provisional totals
- *
- * When a component is incomplete, its contribution is an upper bound, and the internal
- * total says so rather than presenting it as final. The server supplies the reason in
- * `notes`; this page renders the server's explanation rather than inventing its own, so
- * the two cannot disagree.
- */
 
 export default function AssessmentsPage() {
   const assessments = useStudentAssessments();
@@ -119,12 +91,6 @@ export default function AssessmentsPage() {
   );
 }
 
-/**
- * One course, as a disclosure panel.
- *
- * Collapsed by default would hide the internal total, which is the number a student
- * comes for; so panels start open and can be collapsed to compare subjects.
- */
 function OfferingPanel({
   offering,
   expanded,
@@ -237,7 +203,6 @@ function OfferingPanel({
             </Table>
           )}
 
-          {/* Component contributions, then the total with its caveats. */}
           <div className="border-t border-border px-4 py-3">
             <h4 className="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
               Component contribution
@@ -277,13 +242,6 @@ function ComponentContribution({ component }: { readonly component: StudentCompo
   );
 }
 
-/**
- * The internal total, with its provenance.
- *
- * The notes come from the server, which computes them from the institution's configured
- * scheme. Rendering the server's strings keeps this page honest: if the scheme changes
- * to best-two-of-three, the explanation changes with it and no client code has to know.
- */
 function InternalTotalBlock({ total }: { readonly total: InternalTotal }) {
   return (
     <div className="border-t border-border bg-surface-raised/40 px-4 py-3">
@@ -325,13 +283,6 @@ function InternalTotalBlock({ total }: { readonly total: InternalTotal }) {
   );
 }
 
-/**
- * One assessment row.
- *
- * `marks` is rendered **only** for `graded`, and the maximum is always shown so
- * "17 / 20" is self-describing. Every other status renders its own label and no number,
- * which is the whole point: a blank would be ambiguous and a zero would be a lie.
- */
 function AssessmentRow({
   assessment,
   weightagePercent,
@@ -362,8 +313,6 @@ function AssessmentRow({
         {isGraded ? (
           <span className="font-medium text-foreground">{formatMark(assessment.marks, null)}</span>
         ) : (
-          // Deliberately blank: the status column carries the meaning. A dash here would
-          // be read as "zero" by a student scanning the column.
           <span aria-hidden="true" className="text-muted-foreground">
             ·
           </span>

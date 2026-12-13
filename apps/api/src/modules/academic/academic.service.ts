@@ -61,26 +61,7 @@ import {
   type SectionSource,
 } from "./academic.serialiser.js";
 
-/**
- * Academic structure service.
- *
- * Six structural collections share one lifecycle — create, edit, archive — and one
- * cache group, so they are served by one service with an explicit per-kind table
- * rather than six near-identical services. The table is where the differences live:
- * which foreign keys must exist, which fields a client may write, which index the
- * list query uses.
- *
- * Two invariants are enforced here that the database alone cannot express:
- *
- *  - **At most one current year / term.** Promotion runs inside a transaction and
- *    demotes the incumbent first; a partial unique index is the last-resort guard
- *    against two concurrent promotions.
- *  - **Already-referenced structure is never archived.** Archiving a department
- *    that still owns active courses would orphan them, so the count of dependants
- *    is checked first and reported by name.
- */
 
-// ————————————————————————————— Public types —————————————————————————————
 
 export const ACADEMIC_KINDS = [
   "department",
@@ -161,9 +142,7 @@ export interface AcademicService {
   ): Promise<void>;
 }
 
-// ————————————————————————————— Internals —————————————————————————————
 
-/** Every model is addressed through this shape so the per-kind table stays uniform. */
 type AnyModel = Model<Record<string, unknown>>;
 
 interface PopulateSpec {
@@ -173,14 +152,12 @@ interface PopulateSpec {
 
 interface KindConfig {
   readonly kind: AcademicKind;
-  /** Singular noun used in error messages and the audit resource type. */
   readonly label: string;
   readonly auditResourceType: string;
   readonly model: AnyModel;
   readonly populate: readonly PopulateSpec[];
   readonly defaultSort: Record<string, 1 | -1>;
   readonly sortable: readonly string[];
-  /** Query fields that map directly onto a column, used to build the list filter. */
   readonly filterFields: readonly (keyof AcademicListQuery)[];
   readonly serialise: (doc: Record<string, unknown>, studentCount: number) => AcademicRecordDto;
 }
@@ -260,7 +237,6 @@ const KIND_CONFIG: Record<AcademicKind, KindConfig> = {
   },
 };
 
-/** Attaches the transaction session only when one exists (Mongoose rejects `session: null`). */
 function withSession<T extends object>(
   session: ClientSession | null,
   options: T,
@@ -268,7 +244,6 @@ function withSession<T extends object>(
   return session ? { ...options, session } : options;
 }
 
-/** Mongo's duplicate-key error, surfaced by the unique indexes as the final guard. */
 function isDuplicateKeyError(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -278,20 +253,12 @@ function isDuplicateKeyError(error: unknown): boolean {
   );
 }
 
-/** Escapes a user-supplied search term before it reaches a regular expression. */
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 const oidList = (ids: readonly string[]): Types.ObjectId[] => ids.map((id) => new Types.ObjectId(id));
 
-/**
- * Reads a string field out of a lean record.
- *
- * `record["code"]` is typed `unknown`, so `String(...)` on it would happily produce
- * `[object Object]` if a projection ever changed. Narrowing to a string and falling back to
- * the empty string keeps an audit label honest rather than garbage.
- */
 function textOf(record: Record<string, unknown>, key: string): string {
   const value = record[key];
   return typeof value === "string" ? value : "";
@@ -300,16 +267,7 @@ function textOf(record: Record<string, unknown>, key: string): string {
 export function createAcademicService(deps: Deps): AcademicService {
   const { logger, mongo } = deps;
 
-  // ————————————————————————— Student counts —————————————————————————
 
-  /**
-   * Active students per section in one aggregation.
-   *
-   * Uses the `{ sectionId: 1, status: 1 }` index on `student_profiles`, which is
-   * exactly this access pattern: equality on both keys, grouped by section. The
-   * alternative — asking each section for its count — is the N+1 query that makes
-   * a structure tree slow once a university has a few hundred sections.
-   */
   async function countStudentsPerSection(sectionIds: readonly string[]): Promise<Map<string, number>> {
     const counts = new Map<string, number>();
     if (sectionIds.length === 0) return counts;
@@ -323,11 +281,8 @@ export function createAcademicService(deps: Deps): AcademicService {
     return counts;
   }
 
-  // ————————————————————————— Reference assertions —————————————————————————
 
   async function assertSectionBelongsToBatch(sectionId: string, batchId: string): Promise<void> {
-    // Primary key lookup, then a value comparison; no join is needed because the
-    // section already carries its batch.
     const section = await SectionModel.findById(sectionId).select("batchId code").lean();
     if (!section) throw referentialIntegrity(`Section ${sectionId} does not exist`);
     if (toId(section.batchId) !== batchId) {
@@ -379,13 +334,6 @@ export function createAcademicService(deps: Deps): AcademicService {
     if (!exists) throw referentialIntegrity("The selected academic year does not exist or has been archived");
   }
 
-  /**
-   * Promotes one year or term to "current" and demotes the incumbent.
-   *
-   * Runs inside the caller's transaction so the demotion and the promotion commit
-   * together: a crash between them would otherwise leave either zero or two current
-   * records. The `_id: { $ne: id }` guard avoids touching the target row.
-   */
   async function ensureSingleCurrent(
     kind: "academicYear" | "academicTerm",
     id: string,
@@ -401,7 +349,6 @@ export function createAcademicService(deps: Deps): AcademicService {
     await model.updateOne({ _id: target }, { $set: { isCurrent: true } }, withSession(session, {}));
   }
 
-  // ————————————————————————— List / get —————————————————————————
 
   function buildFilter(kind: AcademicKind, query: AcademicListQuery): Record<string, unknown> {
     const config = KIND_CONFIG[kind];
@@ -414,9 +361,6 @@ export function createAcademicService(deps: Deps): AcademicService {
       }
     }
     if (query.search) {
-      // Regex because the structural collections are small (tens to hundreds of
-      // rows) and unanchored code/name lookups are the only search the admin UI
-      // performs; the term is escaped and length-bounded by the contract.
       const term = escapeRegex(query.search);
       filter["$or"] = [
         { code: { $regex: term, $options: "i" } },
@@ -472,8 +416,6 @@ export function createAcademicService(deps: Deps): AcademicService {
     const sort = resolveSort(kind, query);
     const skip = (query.page - 1) * query.pageSize;
 
-    // `countDocuments` + a bounded page: the page query is served by the per-kind
-    // compound indexes declared in `academic.model.ts`.
     let findQuery = config.model.find(filter).sort(sort).skip(skip).limit(query.pageSize);
     for (const spec of config.populate) findQuery = findQuery.populate(spec.path, spec.select);
 
@@ -492,21 +434,12 @@ export function createAcademicService(deps: Deps): AcademicService {
     return serialiseDocs(kind, [doc], counts)[0];
   }
 
-  // ————————————————————————— Dependency guards —————————————————————————
 
   interface Dependant {
     readonly description: string;
     readonly count: number;
   }
 
-  /**
-   * Counts the live records that make an archive unsafe.
-   *
-   * Every count is an equality query on a compound index that already exists
-   * (`{ departmentId: 1, status: 1 }` on programmes and courses, `{ sectionId: 1,
-   * status: 1 }` on student profiles, and so on), so this runs in a handful of
-   * indexed counts even for a large university.
-   */
   async function findDependants(kind: AcademicKind, id: string): Promise<Dependant[]> {
     const oid = new Types.ObjectId(id);
     const dependants: Dependant[] = [];
@@ -595,7 +528,6 @@ export function createAcademicService(deps: Deps): AcademicService {
     );
   }
 
-  // ————————————————————————— Writes —————————————————————————
 
   function auditKind(
     kind: AcademicKind,
@@ -612,9 +544,6 @@ export function createAcademicService(deps: Deps): AcademicService {
     input: AcademicCreateInput,
     actorUserId: string | null,
   ): Promise<AcademicRecordDto> {
-    // The transaction returns the new identifier rather than the DTO: an
-    // uncommitted write is not visible to a read issued outside the session, so
-    // the response is loaded after the commit.
     const createdId = await withTransaction(
       mongo,
       async (session) => {
@@ -700,9 +629,6 @@ export function createAcademicService(deps: Deps): AcademicService {
             const value = input as z.infer<typeof createSectionRequestSchema>;
             await assertBatchExists(value.batchId);
             if (value.advisorFacultyId) await assertUserExists(value.advisorFacultyId, "faculty");
-            // `programmeId` is denormalised from the batch server-side; a
-            // client-supplied value is never read, so a section cannot claim a
-            // programme its batch does not belong to.
             const batch = await BatchModel.findById(value.batchId).select("programmeId").lean();
             if (!batch) throw referentialIntegrity("The selected batch no longer exists");
             document = {
@@ -801,9 +727,6 @@ export function createAcademicService(deps: Deps): AcademicService {
             assign("name", value.name);
             assign("startDate", value.startDate);
             assign("endDate", value.endDate);
-            // The contract's partial schema re-applies the `false` default to an
-            // omitted `isCurrent`, so only an explicit promotion is acted upon.
-            // Demotion is implicit in promoting another year.
             if (value.isCurrent === true) patch["isCurrent"] = true;
             const startDate = (patch["startDate"] ?? before["startDate"]) as string;
             const endDate = (patch["endDate"] ?? before["endDate"]) as string;
@@ -856,8 +779,6 @@ export function createAcademicService(deps: Deps): AcademicService {
           return;
         }
 
-        // `actorFields` only exist on department/programme; adding the key to the
-        // other schemas would be rejected by `strict: 'throw'`.
         if (kind === "department" || kind === "programme") patch["updatedBy"] = actorUserId;
 
         let updated: Record<string, unknown> | null;
@@ -939,17 +860,7 @@ export function createAcademicService(deps: Deps): AcademicService {
     return get(kind, id);
   }
 
-  // ————————————————————————— Structure tree —————————————————————————
 
-  /**
-   * The whole structure in one round of parallel reads.
-   *
-   * Seven projections plus the section-count aggregation are issued together, so
-   * the response costs one network round trip regardless of the number of
-   * collections. Each projection fetches only the fields its DTO carries; the
-   * result is cached because structural records change a handful of times a year
-   * while the cascading selects that consume this read it on every admin page load.
-   */
   async function loadStructureTree(): Promise<AcademicStructureTree> {
     const baseSelect = "code name status createdAt updatedAt";
 

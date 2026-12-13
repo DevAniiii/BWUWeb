@@ -8,15 +8,6 @@ import type {
 
 import { requireIso, toId, toNamedRef, toUserRef } from "../../infra/serialisation.js";
 
-/**
- * Course and offering document → DTO mapping.
- *
- * The only subtlety is that an offering embeds references to six other collections
- * and, for display, needs both the identifier and a label. Refs are rendered from a
- * populated document when one was supplied and fall back to `null`; the serialiser
- * never performs a query itself, so a list of a hundred offerings cannot turn into a
- * hundred extra round trips.
- */
 
 export interface CourseSource {
   readonly _id: unknown;
@@ -32,7 +23,6 @@ export interface CourseSource {
   readonly updatedAt?: Date;
 }
 
-/** `offeringCount` is aggregated, not stored, so it is supplied by the caller. */
 export function serialiseCourse(doc: CourseSource, offeringCount = 0): CourseDto {
   return {
     id: toId(doc._id),
@@ -75,7 +65,6 @@ export interface CourseOfferingSource {
   readonly updatedAt?: Date;
 }
 
-/** Reads a `title` off a populated course document for the DTO's `courseTitle`. */
 function courseTitleOf(value: unknown): string {
   if (!value || typeof value !== "object") return "";
   const doc = value as { title?: unknown; name?: unknown };
@@ -92,9 +81,6 @@ export function serialiseCourseOffering(
   return {
     id: toId(doc._id),
     course,
-    // When a ref was not populated the code is still useful; the title cannot be
-    // recovered without a second query, so it degrades to the code rather than
-    // issuing one per row.
     courseTitle: courseTitleOf(doc.courseId) || (course?.code ?? ""),
     credits: doc.credits,
     mode: doc.mode as CourseOfferingDto["mode"],
@@ -125,5 +111,4 @@ function toIdOrNullValue(value: unknown): string | null {
   return id.length === 0 ? null : id;
 }
 
-/** Convenience for services that already hold a populated user/faculty document. */
 export { toUserRef };

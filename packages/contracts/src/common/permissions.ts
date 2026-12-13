@@ -2,51 +2,20 @@ import { z } from "zod";
 
 import type { UserRole } from "./enums.js";
 
-/**
- * Permission catalogue and role defaults.
- *
- * Design rationale
- * ----------------
- * Route guards keyed on `role === "admin"` do not survive contact with a real
- * institution: departments differ in who may publish internal assessments, and
- * a registrar may need read-only access to attendance. The application therefore
- * authorises every operation against a *permission string*, and role is only the
- * default bundle of permissions.
- *
- * Two layers exist on purpose:
- *
- *  1. Permission checks answer "may this account attempt this kind of action?".
- *  2. Resource-scope checks (implemented in the API services, never here) answer
- *     "…on this specific course offering / student / section?".
- *
- * A faculty member holds `assessment:result:publish` but may still only publish
- * assessments belonging to course offerings they are assigned to. Failing to
- * check the second layer is the classic broken-access-control bug, so the two
- * are deliberately separate and both are required.
- *
- * Administrators may override the default bundle per institution through
- * `institutional_settings.permissions`; the constants below are the defaults
- * shipped with the product.
- */
 
 export const PERMISSIONS = [
-  // — Academic structure —
   "academic:structure:read",
   "academic:structure:manage",
-  // — Courses and offerings —
   "course:read",
   "course:manage",
   "offering:read",
   "offering:manage",
-  // — Timetable —
   "timetable:read",
   "timetable:manage",
-  // — Faculty assignment and enrolment —
   "assignment:read",
   "assignment:manage",
   "enrolment:read",
   "enrolment:manage",
-  // — Attendance —
   "attendance:read:self",
   "attendance:read:any",
   "attendance:session:create",
@@ -54,7 +23,6 @@ export const PERMISSIONS = [
   "attendance:record:write",
   "attendance:record:correct",
   "attendance:export",
-  // — Internal assessment —
   "assessment:read:self",
   "assessment:read:any",
   "assessment:define",
@@ -63,25 +31,19 @@ export const PERMISSIONS = [
   "assessment:result:unpublish",
   "assessment:result:correct",
   "assessment:export",
-  // — Communication —
   "announcement:read",
   "announcement:manage",
-  // — Accounts —
   "user:read",
   "user:manage",
   "user:import",
-  // — Reporting —
   "report:read",
   "report:export",
-  // — Corrections —
   "correction:request",
   "correction:review",
-  // — Governance —
   "audit:read",
   "settings:read",
   "settings:manage",
   "permission:manage",
-  // — Operations —
   "job:read",
   "job:manage",
 ] as const;
@@ -373,17 +335,8 @@ export function isPermission(value: string): value is Permission {
 
 export const permissionSchema = z.enum(PERMISSIONS);
 
-/**
- * A resolved permission list. Bounded to the catalogue size so a malformed or
- * hostile payload cannot smuggle an arbitrarily large array into a session.
- */
 export const permissionsSchema = z.array(permissionSchema).max(PERMISSIONS.length);
 
-/**
- * Administrator-supplied permission changes. Unknown keys are rejected by the
- * enum rather than silently dropped, so a typo in an API client surfaces as a
- * validation error instead of a silently missing capability.
- */
 export const permissionOverridesSchema = z
   .object({
     granted: z.array(permissionSchema).max(PERMISSIONS.length).default([]),
@@ -399,11 +352,6 @@ export const rolePermissionMatrixSchema = z.record(
   z.array(permissionSchema).max(PERMISSIONS.length),
 );
 
-/**
- * Default permission bundles per role. `admin` intentionally receives the full
- * catalogue through `PERMISSIONS` so a newly added permission cannot be silently
- * omitted from the administrator bundle.
- */
 export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   student: [
     "academic:structure:read",
@@ -445,20 +393,10 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> =
 };
 
 export interface PermissionOverrides {
-  /** Permissions added on top of the role bundle for one account. */
   readonly granted?: readonly string[];
-  /** Permissions removed from the role bundle for one account. */
   readonly revoked?: readonly string[];
 }
 
-/**
- * Resolves the effective permission set for an account.
- *
- * Precedence is: role bundle → institutional role overrides → per-account
- * grants → per-account revocations. An explicit per-account revocation always
- * wins, so suspending one individual's capability never requires inventing a new
- * role. Unknown strings are ignored rather than trusted.
- */
 export function resolvePermissions(
   role: UserRole,
   roleBundle: readonly string[] = DEFAULT_ROLE_PERMISSIONS[role],
@@ -474,11 +412,6 @@ export function resolvePermissions(
   return [...effective] as Permission[];
 }
 
-/**
- * Pure permission predicate. The API wraps this with session and resource-scope
- * checks; the web client uses it only to decide what to render, never as a
- * security boundary.
- */
 export function hasPermission(
   granted: readonly string[] | undefined,
   required: Permission | readonly Permission[],
@@ -491,7 +424,6 @@ export function hasPermission(
   return set.has(required as string);
 }
 
-/** True when the account holds at least one of the supplied permissions. */
 export function hasAnyPermission(
   granted: readonly string[] | undefined,
   required: readonly Permission[],

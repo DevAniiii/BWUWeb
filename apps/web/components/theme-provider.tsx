@@ -12,15 +12,6 @@ import {
   type ThemePreference,
 } from "@/lib/theme";
 
-/**
- * Theme preference, as a `class` on `<html>`.
- *
- * The initial value is supplied by the server from the same cookie the pre-paint
- * script reads, so the toggle's label and the page's actual appearance agree on
- * the first render and hydration cannot mismatch. The script has already applied
- * the class before paint; this provider only keeps React in step with it and
- * persists subsequent changes to both the cookie and `localStorage`.
- */
 interface ThemeContextValue {
   readonly preference: ThemePreference;
   readonly resolved: "light" | "dark";
@@ -39,7 +30,6 @@ export function ThemeProvider({
   const [preference, setPreferenceState] = useState<ThemePreference>(initialPreference);
   const [systemIsDark, setSystemIsDark] = useState(false);
 
-  // "System" must follow the OS while the page is open, not only at load.
   useEffect(() => {
     const query = window.matchMedia("(prefers-color-scheme: dark)");
     setSystemIsDark(query.matches);
@@ -52,8 +42,6 @@ export function ThemeProvider({
     };
   }, []);
 
-  // Hydration safety: if the cookie was absent but `localStorage` held a
-  // preference, the inline script used the localStorage value. Adopt it on mount.
   useEffect(() => {
     if (isThemePreference(readThemeCookie())) return;
     let stored: string | null = null;
@@ -72,11 +60,10 @@ export function ThemeProvider({
     try {
       window.localStorage.setItem(THEME_COOKIE, next);
     } catch {
-      // Storage can be unavailable; the cookie already carries the preference.
+      void 0;
     }
   }, []);
 
-  // Reacts to an OS change only while the preference is "system".
   useEffect(() => {
     if (preference !== "system") return;
     applyTheme("system");

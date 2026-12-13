@@ -1,11 +1,3 @@
-/**
- * Users module: accounts, student profiles and faculty profiles.
- *
- * Exports the router for the composition root, the service factory for the modules
- * that need to read accounts (imports, notifications, reports), the serialisers, and
- * the three models so index migration scripts and integration tests can address the
- * collections directly.
- */
 
 export { createUsersRouter } from "./users.routes.js";
 

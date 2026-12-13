@@ -6,35 +6,7 @@ import type {
   ResultStatus,
 } from "@ams/contracts";
 
-/**
- * Internal-assessment aggregation.
- *
- * No two universities compute internal marks the same way. Some take the best two
- * of three assignments; some drop the worst class test; some treat a missed
- * assignment as zero and some exclude it and flag the component as incomplete.
- * Rather than choose one behaviour, the arithmetic is driven entirely by the
- * `AssessmentScheme` stored against the course offering. This module is the single
- * implementation of that arithmetic — the API, the worker's reporting and the
- * student portal all call it, so a total can never differ between screens.
- *
- * ## The rule that must not be broken: unknown is not zero
- *
- * Three kinds of "no mark" exist and they are not interchangeable:
- *
- * | Status          | Meaning                                  | Scored as zero?                     |
- * |-----------------|------------------------------------------|-------------------------------------|
- * | `not_graded`    | Not assessed yet — genuinely unknown     | **Never.** Excluded, marks incomplete |
- * | `absent`        | The institution decided: did not sit it  | Only when the component says so     |
- * | `not_submitted` | The institution decided: did not hand in | Only when the component says so     |
- *
- * Excluding `not_graded` from the denominator means a provisional total can only
- * ever be an upper bound, and any component containing an unknown is reported as
- * incomplete so the UI labels the figure provisional instead of presenting it as
- * final. Scoring `not_graded` as zero would quietly tell a student they had failed
- * work that has not been looked at.
- */
 
-/** One assessment outcome as fed into the aggregation. */
 export interface AssessmentResultInput {
   readonly assessmentId: string;
   readonly componentKey: string | null;
@@ -53,22 +25,15 @@ export interface ComponentOutcome {
   readonly label: string;
   readonly type: AssessmentType;
   readonly weightagePercent: number;
-  /** Assessments considered for this component, after any publication filter. */
   readonly assessmentIds: readonly string[];
   readonly requiredCount: number;
-  /** Assessments that actually contributed to the numerator. */
   readonly countedCount: number;
   readonly gradedCount: number;
-  /** Outcomes recorded without a mark (absent / not submitted). */
   readonly missingCount: number;
-  /** Assessments still awaiting a decision. */
   readonly pendingCount: number;
-  /** Marks earned, on the component's own weightage scale. */
   readonly achieved: number | null;
-  /** The component's full weightage, i.e. the maximum achievable contribution. */
   readonly maximum: number;
   readonly achievedPercent: number | null;
-  /** True only when no further information can change this component's value. */
   readonly isComplete: boolean;
   readonly notes: readonly string[];
 }
@@ -86,7 +51,6 @@ function roundTo(value: number, precision: number, mode: AssessmentScheme["round
   return rounded / factor;
 }
 
-/** A `graded` result always carries a mark; anything else never does. */
 function isScored(result: AssessmentResultInput): boolean {
   return result.status === "graded" && result.marks !== null;
 }
@@ -110,19 +74,6 @@ interface Selection {
   readonly mustCountPending: AssessmentResultInput[];
 }
 
-/**
- * Selects the assessments of one component that participate in the total.
- *
- * `bestOfCount` is applied on the *ratio* rather than the raw mark, so a component
- * whose assessments have different maximum marks still drops the genuinely
- * weakest performances.
- *
- * Allowance is consumed by decided absences before pending work. That ordering is
- * deliberate: under a "best two of three" rule a student may legitimately skip an
- * assignment, so an absence should be the one discarded. A pending assessment is
- * only discarded once no absence remains to absorb the allowance, and while it
- * remains in the selection the component stays incomplete.
- */
 function selectCounted(
   component: AssessmentComponent,
   candidates: readonly AssessmentResultInput[],
@@ -155,8 +106,6 @@ function assessComponent(
   allResults: readonly AssessmentResultInput[],
   includeUnpublished: boolean,
 ): ComponentOutcome {
-  // Match by component key first. Results recorded before a scheme was configured
-  // carry no key, so fall back to matching on assessment type.
   const byKey = allResults.filter((result) => result.componentKey === component.key);
   const candidates = (
     byKey.length > 0
@@ -169,7 +118,6 @@ function assessComponent(
 
   const numerator = counted.reduce((sum, result) => sum + (result.marks ?? 0), 0);
   const scoredMaximum = counted.reduce((sum, result) => sum + result.maxMarks, 0);
-  // `not_graded` entries never enter the denominator, whatever the treatment says.
   const penaltyMaximum =
     component.missingTreatment === "zero"
       ? mustCountDecided.reduce((sum, result) => sum + result.maxMarks, 0)
@@ -233,14 +181,6 @@ function assessComponent(
   };
 }
 
-/**
- * Aggregates a student's results into component outcomes and an internal total.
- *
- * @param includeUnpublished Faculty views pass `true` so a draft grid still shows
- *   a running total. Student views must leave it `false`; the API additionally
- *   re-checks publication downstream, because a cache populated before a
- *   publication was withdrawn must not be able to leak a mark.
- */
 export function aggregateInternalTotal(params: {
   scheme: AssessmentScheme;
   results: readonly AssessmentResultInput[];
@@ -255,8 +195,6 @@ export function aggregateInternalTotal(params: {
   const maximum = components.reduce((sum, component) => sum + component.maximum, 0);
   const rawAchieved = components.reduce((sum, component) => sum + (component.achieved ?? 0), 0);
   const roundedAchieved = roundTo(rawAchieved, scheme.roundingPrecision, scheme.rounding);
-  // With nothing recorded there is no total to show. Reporting 0 / 50 would read
-  // as "you scored nothing", when the truth is "nothing has been assessed yet".
   const hasAnyResult = results.length > 0;
   const achieved = hasAnyResult ? roundedAchieved : null;
 
@@ -300,14 +238,6 @@ export function aggregateInternalTotal(params: {
   };
 }
 
-/**
- * Validates a mark against its assessment maximum.
- *
- * Called from the request validator *and* from the persistence layer. A single
- * mark exceeding the maximum is a data-integrity defect that would silently
- * inflate a total, so the rule is enforced at both ends rather than only where it
- * is convenient.
- */
 export function validateMark(
   marks: number | null,
   maxMarks: number,
@@ -323,17 +253,11 @@ export function validateMark(
   return null;
 }
 
-/** Percentage of the maximum for a single mark, rounded to one decimal. */
 export function markPercentage(marks: number | null, maxMarks: number): number | null {
   if (marks === null || maxMarks <= 0) return null;
   return Math.round((marks / maxMarks) * 1000) / 10;
 }
 
-/**
- * Finds the component definition that matches an assessment, so a newly created
- * assessment inherits the institution's configured maximum and weightage instead
- * of a value typed by hand.
- */
 export function findComponentForType(
   scheme: AssessmentScheme,
   type: AssessmentType,

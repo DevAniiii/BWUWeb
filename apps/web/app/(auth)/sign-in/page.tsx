@@ -4,19 +4,6 @@ import { Skeleton } from "@ams/ui";
 
 import { SignInForm } from "./sign-in-form";
 
-/**
- * Sign-in.
- *
- * The form is wrapped in a Suspense boundary because it reads `useSearchParams` to
- * recover the intended destination after a session expiry. In the App Router a client
- * component that calls `useSearchParams` outside a boundary opts the whole route into
- * client-side rendering, which in a production build surfaces as React error #441 and
- * replaces the page with the error boundary. The boundary keeps the route server-
- * rendered and confines the dynamic read to the form.
- *
- * The fallback is shaped like the form rather than being a centred spinner, so the page
- * does not jump when the client component resolves.
- */
 export default function SignInPage() {
   return (
     <Suspense fallback={<SignInFallback />}>

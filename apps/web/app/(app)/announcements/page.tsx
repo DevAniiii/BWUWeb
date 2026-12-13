@@ -10,18 +10,6 @@ import { QueryErrorState } from "@/components/states/query-error";
 import { useAnnouncements, useMarkAnnouncementRead } from "@/lib/query/hooks";
 import { formatDateTime } from "@/lib/format";
 
-/**
- * Announcements.
- *
- * Rendered as a bordered list, not cards: an announcement is text, and a card grid would
- * give a one-line notice the same visual weight as a three-paragraph timetable change.
- *
- * The body is rendered as **text with preserved line breaks**, never as HTML. An
- * announcement is authored by an administrator, but "trusted author" is not a security
- * boundary — an account can be compromised, and `dangerouslySetInnerHTML` on a field a
- * user can write is a stored-XSS primitive. React escapes text nodes, so this is safe by
- * construction rather than by review.
- */
 export default function AnnouncementsPage() {
   const [page, setPage] = useState(1);
   const feed = useAnnouncements({ page, pageSize: 20 });
@@ -59,8 +47,6 @@ export default function AnnouncementsPage() {
                   type="button"
                   onClick={() => {
                     setOpen((current) => (current === announcement.id ? null : announcement.id));
-                    // Marked read on open, not on load: "read" should mean the user
-                    // actually looked at it.
                     if (announcement.read !== true) {
                       markRead.mutate([announcement.id]);
                     }

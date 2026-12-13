@@ -7,20 +7,6 @@ import { truncateForAudit } from "../../infra/serialisation.js";
 import type { Logger } from "../../infra/logger.js";
 import { AuditLogModel } from "./audit.model.js";
 
-/**
- * Audit writing.
- *
- * The key decision is that an audit entry for an academic mutation is written
- * **inside the same transaction** as the mutation. Writing it afterwards from a
- * fire-and-forget call would leave a window in which a mark changed with no record
- * of who changed it — precisely the window an investigation needs closed. Callers
- * therefore pass the active session, and both writes commit or neither does.
- *
- * A redaction pass runs over the change list as a final safeguard. Services are
- * expected to pass an explicit allow-list of fields, but a developer adding a field
- * to a diff should not be able to write a credential into the audit log by
- * accident.
- */
 
 export interface AuditChange {
   readonly field: string;
@@ -43,15 +29,9 @@ export interface AuditEntryInput {
   readonly requestId?: string | null;
   readonly ipAddress?: string | null;
   readonly userAgent?: string | null;
-  /** When present the entry is committed with the caller's transaction. */
   readonly session?: ClientSession | null;
 }
 
-/**
- * Field names that must never appear in an audit entry. Matching is on a
- * lower-cased substring so `passwordHash`, `currentPassword`, `resetToken` and
- * `_csrf` are all caught without an exhaustive list.
- */
 const SENSITIVE_FIELD_PATTERNS = [
   "password",
   "secret",
@@ -71,7 +51,6 @@ function isSensitiveField(field: string): boolean {
   return SENSITIVE_FIELD_PATTERNS.some((pattern) => lower.includes(pattern));
 }
 
-/** Applies redaction and truncation so an entry never becomes a data dump. */
 export function sanitiseChanges(changes: readonly AuditChange[]): AuditChange[] {
   return changes
     .filter((change) => !isSensitiveField(change.field))
@@ -82,13 +61,6 @@ export function sanitiseChanges(changes: readonly AuditChange[]): AuditChange[] 
     }));
 }
 
-/**
- * Computes a field-level diff between two snapshots.
- *
- * Only fields present in `after` are compared, so a service can pass a narrow
- * allow-list of writable fields and get a diff of exactly those — which is also how
- * mass-assignment attempts are excluded from the audit record.
- */
 export function diffFields(
   before: Record<string, unknown>,
   after: Record<string, unknown>,
@@ -110,19 +82,12 @@ function isEqual(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((item, index) => isEqual(item, b[index]));
   }
-  /**
-   * Mongoose and BSON wrappers (ObjectId, Decimal128) expose an identity through
-   * `toHexString()` or `toString()`. `String(obj)` on an arbitrary object yields
-   * `[object Object]`, which would make two different records compare equal — so the
-   * comparison is restricted to objects that declare a canonical string form.
-   */
   if (typeof a === "object" && typeof b === "object") {
     return canonicalForm(a) === canonicalForm(b);
   }
   return false;
 }
 
-/** The comparable form of a wrapper value, or `null` when it has no canonical form. */
 function canonicalForm(value: object): string | null {
   const candidate = value as { toHexString?: () => string; toString?: () => string };
   if (typeof candidate.toHexString === "function") return candidate.toHexString();
@@ -135,7 +100,6 @@ function canonicalForm(value: object): string | null {
 export interface AuditService {
   record(entry: AuditEntryInput): Promise<void>;
   recordMany(entries: readonly AuditEntryInput[]): Promise<void>;
-  /** Non-transactional variant for events with no accompanying write (sign-in). */
   recordStandalone(entry: Omit<AuditEntryInput, "session">): Promise<void>;
 }
 
@@ -160,7 +124,6 @@ export function createAuditService(options: { logger: Logger }): AuditService {
     };
 
     if (entry.session) {
-      // Inside a transaction: a failure here must abort the academic write.
       await new AuditLogModel(document).save({ session: entry.session });
       return;
     }
@@ -172,8 +135,6 @@ export function createAuditService(options: { logger: Logger }): AuditService {
       try {
         await write(entry);
       } catch (error) {
-        // A missing audit entry for a mutation that committed is serious, so it is
-        // logged at error level with enough context to reconstruct the event.
         logger.error(
           { err: error, action: entry.action, resourceId: entry.resourceId, requestId: entry.requestId },
           "failed to write audit entry",

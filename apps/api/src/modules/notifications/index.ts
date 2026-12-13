@@ -1,9 +1,3 @@
-/**
- * Notifications module.
- *
- * Exposes the router factory, the service factory (consumed by the jobs module's
- * shortage scan and by the dashboard) and the model for index scripts.
- */
 
 export { createNotificationsRouter } from "./notifications.routes.js";
 

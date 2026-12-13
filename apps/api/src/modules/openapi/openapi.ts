@@ -17,29 +17,6 @@ import {
 
 import type { Deps } from "../module-deps.js";
 
-/**
- * OpenAPI 3.1 document generation.
- *
- * ## Generated, not hand-written
- *
- * The specification is derived from the **same Zod schemas the API validates with**
- * (`@ams/contracts`). A hand-maintained YAML file describing a separate reality is the
- * single most common way API documentation becomes a liability: it is accurate on the
- * day it is written and wrong within a month, and every consumer that trusted it has to
- * re-verify by hand.
- *
- * Zod 4 exposes `z.toJSONSchema()`, so each contract schema is converted once and
- * registered under `components.schemas`, then referenced with `$ref`. That keeps the
- * document small and — more importantly — means a change to a contract cannot leave the
- * document describing the old shape.
- *
- * ## What is documented
- *
- * Every endpoint the application mounts, grouped by tag, with its required permission
- * stated in the description. The permission is included deliberately: it is the piece
- * of information an integrator most needs and the piece a generated document normally
- * omits.
- */
 
 type JsonSchema = Record<string, unknown>;
 
@@ -47,18 +24,10 @@ export interface OpenApiOptions {
   readonly deps: Deps;
 }
 
-/** Registries accumulated while building, so `$ref`s resolve. */
 interface SchemaRegistry {
   readonly schemas: Record<string, JsonSchema>;
 }
 
-/**
- * Converts a Zod schema and registers it under a stable name.
- *
- * `io: "input"` is used for request bodies and `io: "output"` for responses, because a
- * schema with defaults or transforms genuinely has two different shapes and documenting
- * the wrong one is worse than documenting none.
- */
 function register(
   registry: SchemaRegistry,
   name: string,
@@ -69,14 +38,11 @@ function register(
   try {
     const json = z.toJSONSchema(schema, {
       io,
-      // Internal references become component references so the document stays deduped.
       unrepresentable: "any",
     }) as JsonSchema;
     delete json["$schema"];
     registry.schemas[name] = json;
   } catch {
-    // A schema that cannot be represented (a function, a class instance) degrades to a
-    // permissive object rather than breaking document generation entirely.
     registry.schemas[name] = { type: "object", additionalProperties: true };
   }
   return { $ref: `#/components/schemas/${name}` };
@@ -97,13 +63,7 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
   const { deps } = options;
   const registry: SchemaRegistry = { schemas: {} };
 
-  // ————————————————————————————— shared schemas —————————————————————————————
 
-  /**
-   * The shared envelopes and the request bodies referenced by the documented endpoints.
-   * Registering them up front means the `$ref`s emitted below always resolve, even when
-   * an endpoint that uses one is described out of order.
-   */
   register(registry, "ApiErrorResponse", apiErrorResponseSchema);
   register(registry, "LoginRequest", loginRequestSchema, "input");
   register(registry, "SaveAttendanceRequest", saveAttendanceRequestSchema, "input");
@@ -122,13 +82,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
     "input",
   );
 
-  /**
-   * The documented surface.
-   *
-   * Paths are declared as data so the shape of the API is reviewable in one place. Every
-   * entry names the permission it requires; that string is the same one enforced by
-   * `deps.requirePermission`, taken from the shared catalogue rather than retyped.
-   */
   const paths: Record<string, JsonSchema> = {};
 
   interface EndpointSpec {
@@ -151,7 +104,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
   });
 
   const endpoints: EndpointSpec[] = [
-    // ————— health —————
     {
       method: "get",
       path: "/health",
@@ -168,7 +120,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
       description:
         "Reports whether this instance should receive traffic. Returns 503 when a required dependency is unreachable.",
     },
-    // ————— auth —————
     {
       method: "post",
       path: "/auth/login",
@@ -222,7 +173,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
       summary: "Sign out everywhere",
       description: "Bumps the account token version so every issued session is rejected.",
     },
-    // ————— own account —————
     {
       method: "get",
       path: "/me",
@@ -254,7 +204,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
         "One authorised read assembling the student's attendance standing, subject breakdown, recently published results and announcements.",
       permission: "attendance:read:self",
     },
-    // ————— attendance —————
     {
       method: "get",
       path: "/me/attendance/summary",
@@ -347,7 +296,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
       permission: "report:read",
       parameters: [idParam()],
     },
-    // ————— assessments —————
     {
       method: "get",
       path: "/me/assessments",
@@ -423,7 +371,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
       permission: "assessment:read:any",
       parameters: [idParam()],
     },
-    // ————— dashboards —————
     {
       method: "get",
       path: "/faculty/dashboard",
@@ -441,7 +388,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
       description: "Institution totals, workflow queues and recent activity.",
       permission: "report:read",
     },
-    // ————— reports —————
     {
       method: "get",
       path: "/reports/attendance/shortages",
@@ -461,7 +407,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
         "Returns CSV. Above the inline row limit the request is refused with a hint to run it as a background job rather than timing out.",
       permission: "report:export",
     },
-    // ————— audit —————
     {
       method: "get",
       path: "/audit-logs",
@@ -479,7 +424,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
       description: "Every audit entry referring to a specific record — the question an investigation actually asks.",
       permission: "audit:read",
     },
-    // ————— jobs —————
     {
       method: "get",
       path: "/admin/jobs",
@@ -505,7 +449,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
       permission: "job:manage",
       parameters: [idParam()],
     },
-    // ————— imports —————
     {
       method: "post",
       path: "/admin/imports/{kind}/preview",
@@ -526,7 +469,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
       permission: "user:import",
       parameters: [idParam()],
     },
-    // ————— announcements —————
     {
       method: "get",
       path: "/announcements",
@@ -544,7 +486,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
       description: "Saved as a draft or published immediately, with an explicit audience and scope.",
       permission: "announcement:manage",
     },
-    // ————— notifications —————
     {
       method: "get",
       path: "/me/notifications",
@@ -559,7 +500,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
       summary: "Your unread count",
       description: "Memoised in Redis for a short interval; the durable records remain in MongoDB.",
     },
-    // ————— corrections —————
     {
       method: "get",
       path: "/corrections",
@@ -578,7 +518,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
         "Used once a record is locked. An approval applies the change and appends both a revision and an audit entry.",
       permission: "correction:request",
     },
-    // ————— academic structure —————
     {
       method: "get",
       path: "/academic/structure",
@@ -604,7 +543,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
         "A subject taught to one section in one term. Attendance and marks always reference an offering, never a course definition.",
       permission: "offering:read",
     },
-    // ————— settings —————
     {
       method: "get",
       path: "/settings",
@@ -763,11 +701,6 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
     components: {
       schemas: registry.schemas,
       securitySchemes: {
-        /**
-         * The session cookie. Documented as `apiKey` in `cookie` because OpenAPI has no
-         * first-class cookie-session scheme, and this is the closest honest description:
-         * the credential is an opaque value the browser attaches automatically.
-         */
         sessionCookie: {
           type: "apiKey",
           in: "cookie",
@@ -784,5 +717,4 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
   return document;
 }
 
-/** Bumped when the document shape changes, so a cached copy can be invalidated. */
 export const OPENAPI_CACHE_KEY = "openapi:document";

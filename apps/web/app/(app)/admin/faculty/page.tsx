@@ -10,7 +10,6 @@ import { QueryErrorState } from "@/components/states/query-error";
 import { CreateDialog, type FieldDescriptor } from "@/components/admin/create-dialog";
 import { useAcademicStructure, useAdminFaculty, useCreateFaculty } from "@/lib/query/hooks";
 
-/** Faculty accounts, searchable server-side. */
 export default function AdminFacultyPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");

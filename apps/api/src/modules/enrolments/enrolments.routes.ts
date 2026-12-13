@@ -13,14 +13,6 @@ import { bodyOf, queryOf, validateBody, validateQuery } from "../../infra/http/v
 import { principalOf, type Deps } from "../module-deps.js";
 import { createEnrolmentsService, type EnrolmentsService } from "./enrolments.service.js";
 
-/**
- * Enrolment routes.
- *
- * The offering roster is served by `GET /course-offerings/:id/roster` in the
- * courses module — the single implementation of that read. This router exposes only
- * the mutations and the administrative list, so there is no second roster payload
- * that could drift out of step with the first.
- */
 
 const handle =
   (fn: (req: Request, res: Response) => Promise<void>): RequestHandler =>

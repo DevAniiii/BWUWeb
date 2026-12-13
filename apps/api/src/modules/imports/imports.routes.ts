@@ -15,40 +15,10 @@ import { sendCreated, sendPaginated, sendSuccess } from "../../infra/http/respon
 import { AppError, unsupportedMediaType } from "../../infra/errors/app-error.js";
 import { createImportsService } from "./imports.service.js";
 
-/**
- * CSV import.
- *
- * ## Handling an uploaded file is the riskiest input path in the product
- *
- * Three controls are applied before the bytes reach the parser, and each addresses a
- * different failure:
- *
- *  1. **Memory storage, never disk.** A user-supplied file is never written to the
- *     filesystem, so there is no path to traverse, no temporary file to leak through a
- *     misconfigured static handler, and no filename to trust.
- *  2. **A hard size limit** enforced by `multer` *and* re-checked in the service. An
- *     unbounded upload is a denial-of-service vector; the check has to happen before
- *     the parser allocates.
- *  3. **A MIME and extension allow-list.** A `.csv` upload is accepted; an executable
- *     with a CSV content type is not. Neither check is security-critical on its own —
- *     the parser only ever produces strings — but rejecting the obviously wrong file
- *     early gives the operator a useful error instead of a confusing one.
- *
- * The file's *content* is never trusted: every row is validated against the shared
- * contract, and every foreign key is resolved server-side.
- */
 export function createImportsRouter(deps: Deps): Router {
   const router = Router();
   const imports = createImportsService(deps);
 
-  /**
-   * The upload handler.
-   *
-   * `memoryStorage` is deliberate: nothing is written to disk. The size limit is taken
-   * from `IMPORT_UPLOAD_LIMIT_BYTES` so the API and the frontend agree on one number,
-   * and it is additionally re-checked in the service so a direct API call cannot bypass
-   * it.
-   */
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: deps.env.IMPORT_UPLOAD_LIMIT_BYTES, files: 1 },

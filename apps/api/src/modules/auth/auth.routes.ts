@@ -27,14 +27,6 @@ import {
 import { createAuthService } from "./auth.service.js";
 import { createUsersService } from "../users/users.service.js";
 
-/**
- * Authentication routes.
- *
- * Every handler is three lines: read the validated payload, call the service, shape
- * the response. The interesting behaviour — timing equalisation, lockout, session
- * rotation, permission resolution — is in `auth.service.ts`, which is why it can be
- * unit-tested without an HTTP server.
- */
 
 interface RateLimitRule {
   readonly name: string;
@@ -47,14 +39,6 @@ export function createAuthRouter(deps: Deps, opts: { passwordHasher: Parameters<
   const users = createUsersService(deps, { passwordHasher: opts.passwordHasher });
   const auth = opts.authService ?? createAuthService(deps, { passwordHasher: opts.passwordHasher, settings: deps.settings, users });
 
-  /**
-   * Sign-in is throttled twice over.
-   *
-   * The account+IP limiter stops password guessing against one account from one
-   * address. The IP-only limiter (with a higher ceiling) stops a single source
-   * spraying many accounts — the credential-stuffing pattern that the first limiter
-   * alone would not notice because each account sees only a handful of attempts.
-   */
   const loginPerAccount: RateLimitRule = {
     name: "login-account",
     windowSeconds: 900,
@@ -102,8 +86,6 @@ export function createAuthRouter(deps: Deps, opts: { passwordHasher: Parameters<
         try {
           const sessionId = request.auth?.sessionId;
           if (sessionId) await auth.logout(sessionId, requestContextOf(request));
-          // Cookies are cleared even when there was no session, so a browser cannot
-          // be left holding a credential the server has already forgotten.
           clearSessionCookies(response, deps.env);
           sendSuccess(response, { success: true as const });
         } catch (error) {
@@ -147,8 +129,6 @@ export function createAuthRouter(deps: Deps, opts: { passwordHasher: Parameters<
         try {
           const principal = requirePrincipal(request);
           const input = bodyOf<{ currentPassword: string; newPassword: string }>(request);
-          // Rotating the session here is deliberate: a password change is a
-          // privilege change, so the previous credential must not remain usable.
           const result = await auth.changePassword(
             principal.userId,
             input.currentPassword,
@@ -180,13 +160,6 @@ export function createAuthRouter(deps: Deps, opts: { passwordHasher: Parameters<
         try {
           const { email } = bodyOf<{ email: string }>(request);
           const result = await auth.requestPasswordReset(email, requestContextOf(request));
-          /**
-           * The delivery token is deliberately NOT returned. This deployment has no
-           * mail transport wired into `ModuleDeps`, so the token is handed to the
-           * notification layer inside the service and the caller receives the same
-           * generic acknowledgement whether or not the account exists — which is what
-           * prevents the endpoint being used to enumerate institutional accounts.
-           */
           sendSuccess(response, { accepted: true as const, message: result.message });
         } catch (error) {
           next(error);
@@ -230,7 +203,6 @@ export function createAuthRouter(deps: Deps, opts: { passwordHasher: Parameters<
     })();
   });
 
-  // ————————————————————————————— own account —————————————————————————————
 
   router.get("/me", deps.authenticate, (request, response, next) => {
     void (async () => {
@@ -303,15 +275,6 @@ export function createAuthRouter(deps: Deps, opts: { passwordHasher: Parameters<
     },
   );
 
-  /**
-   * The account's own live sessions.
-   *
-   * The current session is flagged so the UI can label it rather than leaving the
-   * user to guess which row is the device they are holding. The session id is
-   * returned, but it is an opaque server-side handle, not a credential: possessing it
-   * confers nothing without the cookie, and it can only be used here to revoke a
-   * session belonging to the same account.
-   */
   router.get("/me/sessions", deps.authenticate, (request, response, next) => {
     void (async () => {
       try {
@@ -346,9 +309,6 @@ export function createAuthRouter(deps: Deps, opts: { passwordHasher: Parameters<
           const principal = requirePrincipal(request);
           const { id } = request.validated?.params as { id: string };
           const owned = await deps.sessions.listForUser(principal.userId);
-          // Ownership is checked against the account's own session list, and a
-          // session that is not theirs is reported as missing rather than forbidden —
-          // a distinct error would confirm that the identifier exists.
           if (!owned.some((session) => session.id === id)) throw scopeDenied("Session not found");
           await deps.sessions.destroy(id);
           sendCreated(response, { revoked: 1 });

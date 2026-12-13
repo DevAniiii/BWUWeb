@@ -82,34 +82,7 @@ import {
   type StudentAssessmentResultDto,
 } from "./assessments.serialiser.js";
 
-/**
- * Internal assessment service (CT-1, CT-2 and assignments).
- *
- * This module owns the *workflow* around marks — who may define an assessment, who
- * may enter marks, when a mark becomes visible, and how a correction is recorded.
- * It owns none of the *arithmetic*: every weighting, best-of and rounding decision
- * is delegated to `@ams/domain`. That split is deliberate. A total shown on a
- * student's page, on a faculty report and in an export must be the same number, and
- * the only way to guarantee that is for all three to call the same function.
- *
- * Three rules shape the code below:
- *
- *  1. **`not_graded` is never zero.** A row whose status is `not_graded` has its
- *     mark nulled, is excluded from the denominator by the domain layer and makes
- *     its component incomplete. A batch save therefore reports a *provisional*
- *     summary rather than pretending the class scored zero on work nobody marked.
- *
- *  2. **Publication is an explicit transition.** Results inherit visibility from
- *     the definition. Draft state never reaches a student read path, and the
- *     student-view cache re-validates publication at read time so a withdrawn
- *     publication cannot leak from a warm entry.
- *
- *  3. **A batch is not all-or-nothing at the row level.** Spreadsheet entry is the
- *     primary workflow; one malformed row must not discard the other 119. Invalid
- *     rows are collected into `rejected[]` and everything that validates is written.
- */
 
-// ————————————————————————————— Public types —————————————————————————————
 
 export interface Paginated<T> {
   readonly items: T[];
@@ -121,7 +94,6 @@ export interface ResolvedScheme {
   readonly source: PolicyScope;
   readonly schemeId: string | null;
   readonly schemeName: string;
-  /** True when the offering carried its own embedded scheme. */
   readonly fromOfferingOverride: boolean;
 }
 
@@ -135,15 +107,6 @@ export interface InternalTotalRow {
   readonly isComplete: boolean;
 }
 
-/**
- * Everything the notification fan-out needs after a publication.
- *
- * The assessments module deliberately does **not** write notifications: delivery,
- * preferences and rate limiting belong to the support/notification module. It
- * exposes this summary (via `publishedAssessmentSummary`) so the caller can enqueue
- * an `assessment_published` intent for `studentUserIds` without re-deriving the
- * audience from the results collection.
- */
 export interface PublishedAssessmentSummary {
   readonly assessmentId: string;
   readonly offeringId: string;
@@ -222,7 +185,6 @@ export interface AssessmentsService {
     offeringId: string,
     principal: AuthenticatedPrincipal,
   ): Promise<CourseAssessmentReport>;
-  /** Batched helper shared with the reports and dashboard modules. */
   internalTotalsFor(
     offeringId: string,
     studentUserIds: readonly string[],
@@ -237,11 +199,9 @@ export interface AssessmentsService {
   ): Promise<PublishedAssessmentSummary | null>;
 }
 
-// ————————————————————————————— Internal shapes —————————————————————————————
 
 const DEFINITION_RESOURCE = "assessment_definition";
 const RESULT_RESOURCE = "assessment_result";
-/** Faculty-facing grid: short enough that a committed change is never stale for long. */
 const GRID_TTL_SECONDS = 30;
 const STUDENT_VIEW_FALLBACK_TTL_SECONDS = 180;
 
@@ -257,7 +217,6 @@ const EMPTY_SUMMARY: AssessmentResultsSummary = {
   completionPercentage: null,
 };
 
-/** Loose shape of a `.lean()`ed offering; populated references are optional. */
 interface OfferingRaw {
   readonly _id: unknown;
   readonly courseId?: unknown;
@@ -273,7 +232,6 @@ interface OfferingRaw {
 }
 
 interface OfferingRow extends AssessmentOfferingContext {
-  /** Redeclared as required: a loaded offering always has credits. */
   readonly credits: number;
   readonly objectId: Types.ObjectId;
   readonly courseId: Types.ObjectId | null;
@@ -290,14 +248,6 @@ interface SchemeSource {
   readonly assessmentSchemeOverride?: unknown;
 }
 
-/**
- * A `.lean()`ed assessment definition.
- *
- * The identifier fields are typed as `Types.ObjectId` rather than `unknown` so that
- * they can be used directly in an indexed filter: an `unknown` here silently
- * degrades every downstream query to the untyped fallback overload, which is how a
- * filter on a non-existent field can type-check.
- */
 interface DefinitionRow extends AssessmentDefinitionLike {
   readonly _id: Types.ObjectId;
   readonly resultsVersion?: string;
@@ -341,7 +291,6 @@ interface TallyDocument {
 }
 
 
-// ————————————————————————————— Small helpers —————————————————————————————
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
@@ -381,7 +330,6 @@ function isValidObjectId(value: unknown): boolean {
   return id !== null && Types.ObjectId.isValid(id);
 }
 
-/** Reads a string property from a possibly-populated reference. */
 function refString(value: unknown, key: string): string | null {
   if (!value || typeof value !== "object") return null;
   const candidate = (value as Record<string, unknown>)[key];
@@ -393,7 +341,6 @@ function completionPercentage(graded: number, notGraded: number): number | null 
   return denominator > 0 ? round2((graded / denominator) * 100) : null;
 }
 
-/** Summary computed in JavaScript from already-loaded rows (grid, save, publish). */
 function summariseResults(
   rows: readonly { readonly status: string; readonly marks?: number | null }[],
 ): AssessmentResultsSummary {
@@ -432,7 +379,6 @@ function summariseResults(
   };
 }
 
-/** Summary assembled from one `$group` row. */
 function summaryFromTally(tally: TallyDocument | undefined): AssessmentResultsSummary {
   if (!tally) return EMPTY_SUMMARY;
   const graded = tally.graded ?? 0;
@@ -451,7 +397,6 @@ function summaryFromTally(tally: TallyDocument | undefined): AssessmentResultsSu
   };
 }
 
-/** The `$group` stage shared by the list, report and publish tallies. */
 function statusTallyGroup(): PipelineStage.Group {
   return {
     $group: {
@@ -472,19 +417,11 @@ function invalidationCount(plan: InvalidationPlan): number {
   return (plan.groups?.length ?? 0) + (plan.domains?.length ?? 0);
 }
 
-// ————————————————————————————— Service —————————————————————————————
 
 export function createAssessmentsService(deps: Deps): AssessmentsService {
   const logger = deps.logger;
 
-  // ————————————————————— Scope and permission —————————————————————
 
-  /**
-   * Resource scope for a course offering. Holding `assessment:result:write` says
-   * "may enter marks"; it does not say "may enter marks *here*". Only an active
-   * faculty assignment on the offering (or the administrator role) satisfies the
-   * second check. Skipping it is the classic broken-access-control bug.
-   */
   async function assertInstructorScope(
     principal: AuthenticatedPrincipal,
     offeringId: string,
@@ -502,19 +439,7 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     if (!principal.permissions.includes(permission)) throw permissionDenied(permission);
   }
 
-  // ————————————————————— Offering / scheme resolution —————————————————————
 
-  /**
-   * Resolution order for the assessment scheme is:
-   *
-   *     course offering override  →  programme scheme  →  institution scheme
-   *
-   * The offering's embedded `assessmentSchemeOverride` wins because it is the most
-   * specific statement an institution can make about one class. Everything after
-   * that is delegated to `deps.settings.resolveAssessmentScheme`, which already
-   * implements programme-then-institution lookup, so there is exactly one
-   * implementation of the cascade and a number cannot differ between screens.
-   */
   async function resolveSchemeFor(offering: SchemeSource): Promise<ResolvedScheme> {
     const override = offering.assessmentSchemeOverride;
     if (override && typeof override === "object") {
@@ -549,11 +474,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     });
   }
 
-  /**
-   * Loads offering display context for a set of offerings in a bounded number of
-   * queries: one `$in` find, plus one course lookup only when a reference was not
-   * populated. Never one query per row.
-   */
   async function loadOfferingContexts(
     offeringIds: readonly string[],
   ): Promise<Map<string, OfferingRow>> {
@@ -569,8 +489,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       ])
       .lean()) as unknown as OfferingRaw[];
 
-    // Fallback for deployments where the refs were not registered: fetch course
-    // codes and titles from the catalogue in one query rather than per row.
     const missingCourseIds = rows
       .filter((row) => refString(row.courseId, "code") === null && isValidObjectId(row.courseId))
       .map((row) => objectId(row.courseId));
@@ -634,7 +552,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     return definition;
   }
 
-  /** Single-assessment summary; index `{ assessmentId: 1, status: 1 }`. */
   async function summaryForAssessment(assessmentId: Types.ObjectId): Promise<AssessmentResultsSummary> {
     const rows = (await AssessmentResultModel.find(
       { assessmentId },
@@ -654,7 +571,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     };
   }
 
-  // ————————————————————— Cache invalidation —————————————————————
 
   async function invalidate(plan: InvalidationPlan): Promise<void> {
     await deps.cache.invalidate(plan);
@@ -671,11 +587,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     };
   }
 
-  /**
-   * Everything a marks write can affect: the grid, the offering's assessment list,
-   * each affected student's own view, and the dashboard/report aggregates that
-   * embed an internal total.
-   */
   function studentVisibleDomains(studentUserIds: readonly string[]) {
     return studentUserIds.flatMap((studentUserId) => [
       { group: CACHE_GROUPS.assessments, domain: assessmentDomains.studentView(studentUserId) },
@@ -683,7 +594,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     ]);
   }
 
-  // ————————————————————— Create / read / update / archive —————————————————————
 
   async function createAssessment(
     input: CreateAssessmentRequest,
@@ -693,11 +603,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     await assertInstructorScope(principal, offering.id);
     const resolved = await resolveSchemeFor(offering);
 
-    /**
-     * The scheme is the authority on the maximum and the weightage. A hand-typed
-     * maximum that silently disagrees with the institution's scheme would make one
-     * student's "17 / 20" mean something different from their classmate's.
-     */
     const component = findComponentForType(resolved.scheme, input.type, input.componentKey ?? null);
     const requestedMax = (input as { maxMarks?: number }).maxMarks;
     const maxMarks = requestedMax ?? component?.defaultMaxMarks;
@@ -744,8 +649,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
         updatedBy: principal.userId,
       });
     } catch (error) {
-      // The unique { courseOfferingId, type, sequence } index is the real guard; the
-      // service translates its error into something a faculty member can act on.
       if (isDuplicateKeyError(error)) {
         throw duplicateRecord(
           `This course already has a ${input.type.toUpperCase()} slot numbered ${input.sequence}`,
@@ -773,7 +676,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       ),
     });
 
-    // The write has committed; only now is the cache invalidated.
     await invalidate({
       groups: [CACHE_GROUPS.assessments, CACHE_GROUPS.dashboards],
       domains: [offeringListDomain(offering.id)],
@@ -814,13 +716,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       throw invalidStateTransition("An archived assessment cannot be edited");
     }
 
-    /**
-     * A published maximum must not move. Every mark already shown to students was
-     * entered against the old maximum, so changing it would retroactively
-     * reinterpret them (a 15/20 becomes a 15/30 without anyone touching a mark).
-     * Withdrawal is an administrator-only, audited action, which is the correct
-     * amount of friction for redefining what a published mark means.
-     */
     if (
       definition.state === "published" &&
       input.maxMarks !== undefined &&
@@ -870,7 +765,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
 
     const set: Record<string, unknown> = { ...patch, updatedBy: principal.userId };
     if (patch.maxMarks !== undefined && patch.maxMarks !== definition.maxMarks) {
-      // A maximum change invalidates any grid a client is holding.
       set.resultsVersion = newResultsVersion();
     }
 
@@ -940,7 +834,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     });
   }
 
-  // ————————————————————— Listing —————————————————————
 
   async function listAssessments(
     query: ListAssessmentsQuery,
@@ -953,11 +846,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     if (query.state) filter.state = query.state;
     if (query.search) filter.title = { $regex: escapeRegex(query.search), $options: "i" };
 
-    /**
-     * `mine` restricts the result set to offerings the caller actively teaches. The
-     * assignment collection holds `{ facultyUserId, isActive }`, so this is one
-     * bounded query rather than a filter per assessment.
-     */
     if (query.mine) {
       const assignments = (await FacultyAssignmentModel.find(
         { facultyUserId: objectId(principal.userId), isActive: true },
@@ -974,12 +862,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       }
     }
 
-    /**
-     * `incompleteOnly` is resolved with ONE aggregation over the results collection
-     * (index `{ courseOfferingId: 1, status: 1 }` when an offering filter is present,
-     * otherwise `{ assessmentId: 1, status: 1 }` for the status predicate), never
-     * with a per-assessment count.
-     */
     if (query.incompleteOnly) {
       const match: Record<string, unknown> = { status: "not_graded" };
       if (query.courseOfferingId) match.courseOfferingId = new Types.ObjectId(query.courseOfferingId);
@@ -1010,12 +892,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     const assessmentIds = rows.map((definition) => definition._id);
     const offeringIds = [...new Set(rows.map((definition) => toId(definition.courseOfferingId)))];
 
-    /**
-     * ONE aggregation produces the summary for every assessment on the page: group
-     * by assessment id and count each status; `$avg`/`$max`/`$min` run over graded
-     * marks only because the other statuses project `null`, which those operators
-     * ignore. Index: `{ assessmentId: 1, status: 1 }`.
-     */
     const [tallies, offerings] = await Promise.all([
       AssessmentResultModel.aggregate<TallyDocument>([
         { $match: { assessmentId: { $in: assessmentIds } } },
@@ -1028,7 +904,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       tallies.map((tally) => [toId(tally._id), summaryFromTally(tally)]),
     );
 
-    // Resolve the scheme once per distinct offering (bounded by the page size).
     const schemeByOffering = new Map<string, ResolvedScheme>();
     await Promise.all(
       [...offerings.values()].map(async (offering) => {
@@ -1049,11 +924,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     return { items, total };
   }
 
-  /**
-   * Defensive placeholder for an offering row that was removed after its
-   * assessments were created. Empty display strings keep the list usable instead of
-   * dropping a real academic record from the response.
-   */
   function fallbackOffering(id: string): OfferingRow {
     return {
       id,
@@ -1072,7 +942,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     };
   }
 
-  // ————————————————————— Marks grid —————————————————————
 
   async function getMarksGrid(
     assessmentId: string,
@@ -1086,8 +955,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     const cached = await deps.cache.getOrLoad<MarksGrid>(
       { group: CACHE_GROUPS.assessments, domain: assessmentDomains.gridForAssessment(assessmentId) },
       {
-        // Short TTL: every write invalidates this domain, so the value only covers a
-        // burst of grid reads.
         ttlSeconds: GRID_TTL_SECONDS,
         load: () => buildGrid(definition, offering, resolved),
       },
@@ -1100,11 +967,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     offering: OfferingRow,
     resolved: ResolvedScheme,
   ): Promise<MarksGrid> {
-    /**
-     * The roster is assembled in ONE aggregation: active enrolments for the offering
-     * (index on `enrolments.courseOfferingId`) joined to `student_profiles` on
-     * `studentUserId → userId`. A per-student query would be two hundred round trips.
-     */
     const roster = (await EnrolmentModel.aggregate([
       { $match: { courseOfferingId: objectId(definition.courseOfferingId), status: "active" } },
       {
@@ -1135,8 +997,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       rollNumber?: string | null;
     }>;
 
-    // Second batched query rather than a per-row lookup. The unique
-    // `{ assessmentId, studentUserId }` index serves this exact match.
     const results = (await AssessmentResultModel.find({
       assessmentId: definition._id,
     }).lean()) as ResultRow[];
@@ -1170,7 +1030,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     });
   }
 
-  // ————————————————————— Save results —————————————————————
 
   interface AcceptedRow {
     readonly record: MarkEntry;
@@ -1217,11 +1076,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     await assertInstructorScope(principal, offeringId);
 
     const isPublished = definition.state === "published";
-    /**
-     * Writing to a published assessment is a *correction*: the mark a student can
-     * already see is about to change, so it requires the correction capability and
-     * leaves a revision record. Draft entry has no such requirement.
-     */
     if (isPublished) assertPermission(principal, "assessment:result:correct");
 
     if (
@@ -1247,8 +1101,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     const accepted: AcceptedRow[] = [];
     const seen = new Set<string>();
 
-    // ONE `$in` query verifies every submitted student is actively enrolled; a
-    // per-row existence check would be two hundred queries on a full grid.
     const studentIds = [...new Set(input.records.map((record) => record.studentUserId))];
     const enrolments = (studentIds.length === 0
       ? []
@@ -1282,11 +1134,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
         continue;
       }
 
-      /**
-       * `validateMark` is the domain's single implementation of the mark rules. It
-       * also rejects a mark supplied with a non-graded status — the failure mode
-       * that would otherwise turn "not graded" into a silent zero.
-       */
       const problem = validateMark(record.marks, maxMarks, record.status);
       if (problem !== null) {
         rejected.push({
@@ -1300,9 +1147,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       accepted.push({ record, enrolment });
     }
 
-    // Existing rows in ONE query, keyed by the unique { assessmentId, studentUserId }
-    // index. Used for the optimistic-concurrency pre-check and to decide whether a
-    // row is genuinely unchanged.
     const acceptedIds = accepted.map((row) => row.record.studentUserId);
     const existingRows = (acceptedIds.length === 0
       ? []
@@ -1340,8 +1184,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
 
     for (const row of writable) {
       const status = row.record.status;
-      // The invariant: a mark exists only for `graded`. `not_graded`, `absent` and
-      // `not_submitted` *never* carry a number.
       const marks = status === "graded" ? (row.record.marks ?? null) : null;
       const existing = existingByStudent.get(row.record.studentUserId) ?? null;
 
@@ -1364,7 +1206,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
         gradedByUserId: status === "graded" ? principal.userId : null,
         updatedBy: principal.userId,
       };
-      // A draft grid must never stamp a publication instant.
       if (isPublished) set.publishedAt = now;
 
       const filter: Record<string, unknown> = {
@@ -1373,9 +1214,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       };
       const expected = row.record.expectedVersion;
       if (expected !== undefined) filter.version = expected;
-      // A versioned write may not insert: a client that supplies a version believes
-      // the row exists. Version 0 is the exception — it asserts "not yet created",
-      // which is exactly what an upsert expresses.
       const upsert = expected === undefined || expected === 0;
 
       operations.push({
@@ -1425,14 +1263,7 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
             const failed = new Set(
               failures.map((failure) => failure.index).filter((index) => index >= 0),
             );
-            // If the driver could not tell us which row failed, the failure is
-            // infrastructure rather than data and must abort the transaction.
             if (failed.size === 0 || failed.size !== failures.length) throw error;
-            /**
-             * A failed row is rejected, not fatal: the transaction continues so the
-             * rows that validated commit. `ordered: false` is what allows the other
-             * operations in the batch to run after a duplicate key.
-             */
             for (const index of failed) {
               const meta = metas[index];
               if (!meta) continue;
@@ -1446,12 +1277,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
           }
         }
 
-        /**
-         * Versioned (`expectedVersion > 0`) writes use `upsert: false`, so a
-         * concurrent change makes them a silent no-match rather than an error. One
-         * confirmation query detects that and turns it into a rejection — the
-         * difference between "your change was applied" and a lost update.
-         */
         const strictMetas = metas.filter(
           (meta) => meta.expectedVersion !== undefined && meta.expectedVersion > 0,
         );
@@ -1482,12 +1307,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
           }
         }
 
-        /**
-         * Append a revision for every changed row of a *published* assessment, so a
-         * correction to a mark the student has already seen survives independently
-         * of the audit log. The revision is written in the same transaction as the
-         * mark, so the two can never disagree.
-         */
         if (isPublished) {
           const revisionDocs: Array<Record<string, unknown>> = [];
           const revisedResultIds: unknown[] = [];
@@ -1524,8 +1343,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
           }
         }
 
-        // Regenerate the definition token so any grid loaded before this write is
-        // rejected on its next save rather than overwriting with stale context.
         await AssessmentDefinitionModel.updateOne(
           { _id: definition._id },
           { $set: { resultsVersion: newResultsVersion(), updatedBy: principal.userId } },
@@ -1539,7 +1356,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
           resourceLabel: definition.title,
           actor: actorOf(principal),
           reason: reason ?? (input.mode === "submit" ? "Marks submitted" : "Marks saved as draft"),
-          // A summary, never the grid itself.
           changes: [
             { field: "saved", before: null, after: savedCount },
             { field: "unchanged", before: null, after: unchanged },
@@ -1562,7 +1378,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
         ...studentVisibleDomains(affectedStudentIds),
       ],
     };
-    // Invalidation happens only after the write has committed.
     await invalidate(invalidated);
 
     return {
@@ -1574,7 +1389,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     };
   }
 
-  // ————————————————————— Publish / unpublish —————————————————————
 
   async function publish(
     assessmentId: string,
@@ -1593,8 +1407,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       throw invalidStateTransition("An archived assessment cannot be published");
     }
 
-    // ONE `$group` (index `{ assessmentId: 1, status: 1 }`) counts recorded and
-    // ungraded rows; the roster size supplies the "no result row at all" count.
     const [tally] = await AssessmentResultModel.aggregate<TallyDocument>([
       { $match: { assessmentId: definition._id } },
       {
@@ -1615,8 +1427,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     const incompleteRows = ungraded + unrecorded;
 
     if (incompleteRows > 0 && !input.acknowledgeIncomplete) {
-      // The details carry the count so the UI can ask "publish with N outstanding?"
-      // instead of refusing with an unexplained error.
       throw academicRuleViolation(
         `${incompleteRows} ${incompleteRows === 1 ? "student has" : "students have"} no decision recorded yet. Publishing now will only show a provisional total.`,
         { incompleteRows },
@@ -1647,8 +1457,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
           },
           { session },
         );
-        // Every row is stamped, including absent / not-submitted rows: the student
-        // must see "absent" as a decision, not as missing data.
         await AssessmentResultModel.updateMany(
           { assessmentId: definition._id },
           { $set: { publishedAt: now, updatedBy: principal.userId } },
@@ -1684,12 +1492,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     const updated = await loadDefinitionOrThrow(assessmentId);
     const resolved = await resolveSchemeFor(offering);
 
-    /**
-     * Notification fan-out is the support module's job, not this one. The published
-     * audience is exposed through `publishedAssessmentSummary()` so the caller can
-     * enqueue an `assessment_published` intent without re-deriving it here; hence
-     * `notifiedStudents` is 0 from this service.
-     */
     return {
       assessment: toAssessmentDefinitionDto(updated, {
         offering: offeringContextOf(offering),
@@ -1711,8 +1513,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     const offering = await loadOfferingContext(toId(definition.courseOfferingId));
     await assertInstructorScope(principal, offering.id);
     assertPermission(principal, "assessment:result:unpublish");
-    // Withdrawing a publication is an administrator action: it changes what every
-    // student can see, and it is the only way a published maximum may be redefined.
     if (!isAdmin(principal)) throw permissionDenied("assessment:result:unpublish");
 
     const reason = input.reason.trim();
@@ -1736,10 +1536,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       deps.mongo,
       async (rawSession) => {
         const session = rawSession ?? undefined;
-        /**
-         * The definition returns to draft; the *rows* keep their `publishedAt`, so
-         * the correction history still shows that a mark was once visible.
-         */
         await AssessmentDefinitionModel.updateOne(
           { _id: definition._id, state: "published" },
           {
@@ -1784,7 +1580,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     });
   }
 
-  // ————————————————————— Corrections and history —————————————————————
 
   async function correctResult(
     assessmentId: string,
@@ -1851,14 +1646,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
           throw conflict("This mark was changed by someone else. Reload it and try again.");
         }
 
-        /**
-         * The revision is appended in the same transaction as the mark. A correction
-         * that committed without its history record would be exactly the situation
-         * the history exists to prevent.
-         */
-        // Named explicitly rather than inferred: the payload has a field called
-        // `at`, which collides with `Array.prototype.at` when TypeScript infers the
-        // type of an inline array literal, producing a spurious overload failure.
         const revision: AssessmentRevisionFields = {
           resultId: new Types.ObjectId(toId(existing._id)),
           assessmentId: new Types.ObjectId(toId(definition._id)),
@@ -1926,7 +1713,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     if (principal) await assertInstructorScope(principal, toId(definition.courseOfferingId));
 
     const skip = (query.page - 1) * query.pageSize;
-    // Index `{ assessmentId: 1, at: -1 }` serves filter and sort together.
     const [total, revisions] = await Promise.all([
       AssessmentRevisionModel.countDocuments({ assessmentId: definition._id }),
       AssessmentRevisionModel.find({ assessmentId: definition._id })
@@ -1936,12 +1722,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
         .lean(),
     ]);
 
-    /**
-     * The model is typed, so the lean result already satisfies the serialiser's
-     * `AssessmentRevisionLike` shape. No assertion is needed — and an assertion
-     * here would reintroduce the loose `string` status that let an invalid value
-     * reach a write.
-     */
     const revisionRows = revisions;
     const studentIds = [...new Set(revisionRows.map((revision) => toId(revision.studentUserId)))];
     const profiles = (studentIds.length === 0
@@ -1963,12 +1743,7 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     return { items, total };
   }
 
-  // ————————————————————— Student-facing views —————————————————————
 
-  /**
-   * Every assessment id a student-view payload references, so the cache
-   * `revalidate` callback can re-check publication for exactly those ids.
-   */
   function referencedAssessmentIds(payload: StudentAssessmentsResponse): string[] {
     const ids = new Set<string>();
     for (const offering of payload.offerings) {
@@ -1997,17 +1772,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       {
         ttlSeconds: studentViewTtlSeconds(),
         load: () => buildStudentView(query),
-        /**
-         * Re-validates a cached payload before it is served.
-         *
-         * The version counters close the common race, but a withdrawal between the
-         * version read and the value read could otherwise serve a mark the student
-         * may no longer see. This callback re-queries the *current* state of every
-         * assessment referenced by the cached payload and forces a reload if any is
-         * no longer published. That is what makes it impossible for a withdrawn
-         * publication to leak out of a warm cache. The payload itself is only ever
-         * built from published definitions, so caching cannot store draft data.
-         */
         revalidate: async (cached) => {
           const ids = referencedAssessmentIds(cached);
           if (ids.length === 0) return true;
@@ -2049,7 +1813,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       enrolmentFilter.courseOfferingId = new Types.ObjectId(query.courseOfferingId);
     }
 
-    // Index on enrolments: `{ studentUserId: 1, courseOfferingId: 1 }`.
     const enrolments = (await EnrolmentModel.find(enrolmentFilter).lean()) as unknown as EnrolmentRow[];
     if (enrolments.length === 0) {
       return toStudentAssessmentsResponse({
@@ -2065,12 +1828,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     const offeringIds = [...new Set(enrolments.map((enrolment) => toId(enrolment.courseOfferingId)))];
     const offerings = await loadOfferingContexts(offeringIds);
 
-    /**
-     * Only *published* definitions are ever read on this path. The result rows may
-     * carry their own `publishedAt` from an earlier publication, so filtering on the
-     * row would be insufficient after a withdrawal — the definition's state is the
-     * authority. Index: `{ courseOfferingId: 1, state: 1 }`.
-     */
     const definitionFilter: Record<string, unknown> = {
       courseOfferingId: { $in: offeringIds.map((id) => new Types.ObjectId(id)) },
       state: "published",
@@ -2079,12 +1836,9 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     const rawDefinitions = (await AssessmentDefinitionModel.find(definitionFilter)
       .sort({ type: 1, sequence: 1 })
       .lean()) as DefinitionRow[];
-    // Defence in depth: even if the query were served from a stale replica or a
-    // future refactor dropped the state predicate, draft definitions never pass.
     const definitions = rawDefinitions.filter((definition) => definition.state === "published");
 
     const definitionIds = definitions.map((definition) => definition._id);
-    // Index: unique `{ assessmentId: 1, studentUserId: 1 }`.
     const results = (definitionIds.length === 0
       ? []
       : await AssessmentResultModel.find({
@@ -2114,9 +1868,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
 
       const inputs: AssessmentResultInput[] = offeringDefinitions.map((definition) => {
         const result = resultByAssessment.get(toId(definition._id));
-        // A published assessment with no recorded row is genuinely "not graded yet":
-        // an explicit `not_graded` candidate keeps the component honestly incomplete
-        // rather than silently shrinking the denominator.
         if (!result) {
           return {
             assessmentId: toId(definition._id),
@@ -2134,11 +1885,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
         return resultInput(definition, result, true);
       });
 
-      /**
-       * The authoritative aggregation. A student read path always passes
-       * `includeUnpublished: false`; combined with the published-only definition
-       * filter above this makes an unpublished mark structurally unreachable.
-       */
       const outcome: AggregationOutcome = aggregateInternalTotal({
         scheme: resolved.scheme,
         results: inputs,
@@ -2205,8 +1951,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       );
     }
 
-    // Most recently published first, bounded to five. Only rows that actually exist
-    // are "recent results"; a pending assessment is not a result.
     recent.sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : a.publishedAt > b.publishedAt ? -1 : 0));
     const recentResults = recent.slice(0, 5).map((entry) =>
       toRecentStudentAssessmentResult(
@@ -2233,10 +1977,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     });
   }
 
-  /**
-   * The term label shown alongside the student view. It comes from the offerings
-   * actually returned, so the label always describes the data in the payload.
-   */
   function resolveTermRef(
     offerings: Map<string, OfferingRow>,
     requestedTermId?: string,
@@ -2291,7 +2031,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       : "not_graded";
   }
 
-  /** Instructor display names per offering, in one batched query. */
   async function loadInstructors(offeringIds: readonly string[]): Promise<Map<string, string[]>> {
     const result = new Map<string, string[]>();
     if (offeringIds.length === 0) return result;
@@ -2325,14 +2064,7 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     return offering;
   }
 
-  // ————————————————————— Reports and totals —————————————————————
 
-  /**
-   * Batched internal totals for a whole offering. Exported on the service so the
-   * reports and dashboard modules reuse the exact aggregation a student sees rather
-   * than re-deriving it — a report that disagrees with the student page is worse
-   * than no report.
-   */
   function computeInternalTotals(params: {
     readonly scheme: AssessmentScheme;
     readonly definitions: readonly DefinitionRow[];
@@ -2356,7 +2088,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     return params.studentUserIds
       .map((studentUserId) => {
         const profile = params.profiles.get(studentUserId);
-        // includeUnpublished: false — the report describes what students see.
         const outcome = aggregateInternalTotal({
           scheme: params.scheme,
           results: byStudent.get(studentUserId) ?? [],
@@ -2391,9 +2122,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     if (ids.length === 0) return [];
 
     const objectIds = ids.map((id) => new Types.ObjectId(id));
-    // Three batched queries, no per-student work. Indexes: definitions
-    // `{ courseOfferingId: 1, state: 1 }`, results `{ studentUserId: 1,
-    // courseOfferingId: 1 }`, profiles by `userId`.
     const [definitions, results, profiles] = await Promise.all([
       AssessmentDefinitionModel.find({
         courseOfferingId: offering.objectId,
@@ -2435,11 +2163,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       .sort({ type: 1, sequence: 1 })
       .lean()) as DefinitionRow[];
 
-    /**
-     * Per-assessment completion statistics in ONE aggregation. Index
-     * `{ courseOfferingId: 1, status: 1 }` covers the match; the group runs over one
-     * offering's rows, bounded by roster × assessments.
-     */
     const tallies = await AssessmentResultModel.aggregate<TallyDocument>([
       { $match: { courseOfferingId: offering.objectId } },
       statusTallyGroup(),
@@ -2448,10 +2171,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       tallies.map((tally) => [toId(tally._id), summaryFromTally(tally)]),
     );
 
-    /**
-     * Students with at least one outstanding mark, in ONE aggregation. Index
-     * `{ courseOfferingId: 1, status: 1 }`.
-     */
     const missingAgg = await AssessmentResultModel.aggregate<{
       _id: unknown;
       assessmentIds: unknown[];
@@ -2470,8 +2189,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     const missingStudentIds = missingAgg.map((row) => toId(row._id));
     const allStudentIds = [...new Set([...enrolmentStudentIds, ...missingStudentIds])];
 
-    // Two more batched queries: every result row for the offering, and every
-    // referenced student profile.
     const [rawResults, rawProfiles] = await Promise.all([
       AssessmentResultModel.find({ courseOfferingId: offering.objectId }).lean(),
       allStudentIds.length === 0
@@ -2562,7 +2279,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     };
   }
 
-  // ————————————————————— CSV export —————————————————————
 
   async function exportMarks(
     offeringId: string,
@@ -2650,11 +2366,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     return { fileName, csv: lines.join("\r\n") };
   }
 
-  /**
-   * A blank cell means "not graded yet". `ABSENT` and `NOT SUBMITTED` are literal
-   * words because those are decisions the institution made, and writing `0` would
-   * silently change their meaning in a spreadsheet.
-   */
   function cellForResult(result: ResultRow | undefined): string | number {
     if (!result) return "";
     switch (result.status) {
@@ -2669,7 +2380,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
     }
   }
 
-  /** RFC 4180 escaping: quote when the value contains a comma, quote or newline. */
   function csvCell(value: string | number | null | undefined): string {
     if (value === null || value === undefined) return "";
     const text = String(value);
@@ -2685,7 +2395,6 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
       .slice(0, 40);
   }
 
-  // ————————————————————— Notification hand-off —————————————————————
 
   async function publishedAssessmentSummary(
     assessmentId: string,

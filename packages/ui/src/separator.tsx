@@ -5,7 +5,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "reac
 
 import { cn } from "./lib/cn.js";
 
-/** Hairline rule. Decorative by default; pass `decorative={false}` for a real one. */
 export const Separator = forwardRef<
   ElementRef<typeof SeparatorPrimitive.Root>,
   ComponentPropsWithoutRef<typeof SeparatorPrimitive.Root>

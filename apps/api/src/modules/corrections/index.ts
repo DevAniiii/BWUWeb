@@ -1,8 +1,3 @@
-/**
- * Corrections module.
- *
- * Exposes the router factory, the service factory and the model for index scripts.
- */
 
 export { createCorrectionsRouter } from "./corrections.routes.js";
 

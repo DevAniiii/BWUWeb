@@ -21,19 +21,6 @@ import { createAttendanceSummaryService, type AttendanceSummaryService } from ".
 import { createAssessmentsService, type AssessmentsService } from "../assessments/index.js";
 import { createEnrolmentsService } from "../enrolments/index.js";
 
-/**
- * Academic reporting.
- *
- * This module deliberately owns no aggregation of its own. Every figure it returns is
- * produced by the attendance-summary or assessment service, which are the only
- * implementations of academic arithmetic in the codebase. The value this module adds is
- * scope enforcement, cross-domain composition (a shortage report spans enrolments,
- * attendance and policy), and export formatting.
- *
- * The alternative — a reporting module with its own queries — is how a product ends up
- * with a report that disagrees with the screen it summarises, and it is the reason the
- * brief asks for a single source of policy truth.
- */
 
 export interface ReportsService {
   courseAttendance(
@@ -66,14 +53,6 @@ export function createReportsService(
   const attendanceSummary = injected.attendanceSummary ?? createAttendanceSummaryService(deps);
   const assessments = injected.assessments ?? createAssessmentsService(deps);
 
-  /**
-   * Scope enforcement for an offering-scoped report.
-   *
-   * A faculty member may only report on an offering they teach. An administrator who
-   * holds `report:read` and `settings:manage` may report on any offering — that is the
-   * registrar investigating a complaint — but the capability must be present, so it can
-   * be withdrawn per account.
-   */
   async function assertReportable(
     principal: AuthenticatedPrincipal,
     offeringId: string,
@@ -100,14 +79,6 @@ export function createReportsService(
     return assessments.offeringReport(offeringId, principal);
   }
 
-  /**
-   * Institution or section-wide shortage list.
-   *
-   * A faculty member is restricted to their own offerings; an administrator sees the
-   * whole scope they asked for. The restriction is applied to the *query* rather than
-   * to the results, so a faculty member cannot learn how many students are short
-   * elsewhere by comparing totals.
-   */
   async function attendanceShortage(
     query: ReturnType<typeof listReportsQuerySchema.parse>,
     principal: AuthenticatedPrincipal,
@@ -132,11 +103,6 @@ export function createReportsService(
       })
     ).policy;
 
-    /**
-     * One aggregation produces a per-student tally across every offering in scope, and
-     * a separate one counts how many subjects put each student below. Two queries for
-     * the whole report, regardless of how many students are in it.
-     */
     const sessionLookup = {
       $lookup: {
         from: "attendance_sessions",
@@ -238,15 +204,11 @@ export function createReportsService(
                     policy.minimumAttendancePercentage + policy.shortageWarningMarginPercent
                   ? ("warning" as const)
                   : ("sufficient" as const),
-          // Delegated to the domain function so the report and the student's own
-          // attendance page can never disagree about how many classes are needed.
           classesNeededToRecover: attendanceRecovery(entry.tally, policy).classesNeededToRecover,
           subjectsBelowThreshold: entry.shortSubjects,
         };
       })
       .filter((row): row is NonNullable<typeof row> => row !== null)
-      // Worst first, then students short in the most subjects: the order an
-      // administrator acts in.
       .filter((row) => (query.belowThresholdOnly ? row.standing === "short" : true))
       .filter((row) =>
         query.minimumPercentage === undefined ? true : (row.percentage ?? 0) < query.minimumPercentage,
@@ -274,14 +236,6 @@ export function createReportsService(
     };
   }
 
-  /**
-   * Builds the export.
-   *
-   * The row limit is a product decision rather than a technical one: an export slow
-   * enough to time out an HTTP request is worse than a job the user can track, so above
-   * `INLINE_EXPORT_ROW_LIMIT` the caller is told to run it as a background job and is
-   * given the number that triggered the refusal.
-   */
   async function exportDataset(
     input: ExportRequest,
     principal: AuthenticatedPrincipal | null,
@@ -318,8 +272,6 @@ export function createReportsService(
           { header: "Absent", value: (row) => row.absent },
           { header: "Late", value: (row) => row.late },
           { header: "Excused", value: (row) => row.excused },
-          // An empty cell for "no classes held", never `0` — a zero here would read as
-          // "this student attended nothing" rather than "nothing has happened yet".
           { header: "Attendance %", value: (row) => row.percentage ?? "" },
           { header: "Required %", value: (row) => row.requiredPercentage },
           { header: "Standing", value: (row) => row.standing },
@@ -431,8 +383,6 @@ export function createReportsService(
       }
 
       case "audit_log": {
-        // The audit export is administrative by nature, so it is gated on the audit
-        // capability rather than the reporting one.
         if (!principal.permissions.includes("audit:read")) throw scopeDenied();
         const { AuditLogModel } = await import("../audit/index.js");
 
@@ -465,8 +415,6 @@ export function createReportsService(
           { header: "Resource", value: (row) => row.resourceLabel ?? "" },
           { header: "Reason", value: (row) => row.reason ?? "" },
           { header: "Request id", value: (row) => row.requestId ?? "" },
-          // Credentials are excluded by construction: the audit writer redacts them
-          // before they are stored, so there is nothing sensitive to omit here.
           { header: "Changes", value: (row) => JSON.stringify(row.changes ?? []) },
         ];
 
@@ -478,8 +426,6 @@ export function createReportsService(
       }
 
       default: {
-        // Exhaustiveness: adding a dataset to the contract without handling it here is a
-        // compile-time error rather than a silent empty export.
         const unreachable: never = input.dataset;
         throw new AppError("VALIDATION_FAILED", `Unsupported export dataset: ${String(unreachable)}`);
       }
@@ -489,14 +435,6 @@ export function createReportsService(
   return { courseAttendance, courseAssessment, attendanceShortage, exportDataset };
 }
 
-/**
- * Resolves which offerings a report may cover.
- *
- * A faculty member's report is bounded by their active assignments; an administrator's
- * by the filters they supplied. An explicit `courseOfferingId` outside a faculty
- * member's own assignments narrows the scope to nothing rather than widening it — a
- * parameter must never be able to expand authorisation.
- */
 async function buildShortageScope(
   _deps: Deps,
   principal: AuthenticatedPrincipal,

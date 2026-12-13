@@ -1,35 +1,3 @@
-/**
- * Synthetic seed data.
- *
- * ## Why this exists and what it must never become
- *
- * The product has to be exercised against a dataset that looks like a real
- * institution — several departments, a multi-section intake, a term with a plausible
- * number of class meetings, and attendance that produces a genuine spread of
- * "sufficient", "warning" and "short" students. A dataset of three students and one
- * class cannot reveal a shortage-calculation bug because nothing ever lands near the
- * threshold.
- *
- * **Every name, address and identifier in this file is invented.** No real student
- * data is used, and none may be added: fixtures are checked into a public repository
- * and a real enrolment number in a fixture is a data-protection incident. The
- * generator below composes names from fixed word lists for exactly that reason, so
- * there is no path by which real data enters.
- *
- * ## Determinism
- *
- * All randomness comes from a seeded PRNG, never `Math.random`. Two runs with the
- * same seed and the same scale produce byte-identical data, which is what makes a
- * performance measurement reproducible and a failing integration test reproducible
- * with it. This is the whole reason the generator is written out rather than pulled
- * from a data-faking library.
- *
- * Usage:
- *   pnpm --filter @ams/api seed                      # default scale, refuses if data exists
- *   pnpm --filter @ams/api seed -- --reset           # wipe the academic collections first
- *   pnpm --filter @ams/api seed -- --students 500    # widen the student body
- *   pnpm --filter @ams/api seed -- --seed 4242       # different reproducible dataset
- */
 
 import { config as loadDotenv } from "dotenv";
 
@@ -58,7 +26,6 @@ import { type Types } from "mongoose";
 const env = parseEnv();
 const logger = createLogger(env);
 
-// ————————————————————————————— arguments —————————————————————————————
 
 function readFlag(name: string): boolean {
   return process.argv.includes(`--${name}`);
@@ -85,13 +52,7 @@ if (env.NODE_ENV === "production" && !env.ALLOW_DESTRUCTIVE_SCRIPTS) {
   process.exit(1);
 }
 
-// ————————————————————————————— deterministic randomness —————————————————————————————
 
-/**
- * A 32-bit xorshift PRNG. It is not cryptographic and is not used for anything
- * security-relevant — it is a reproducible source of variation, which is what makes
- * a seeded dataset comparable across runs.
- */
 function createRng(seed: number) {
   let state = seed >>> 0 || 1;
   return {
@@ -109,7 +70,6 @@ function createRng(seed: number) {
     pick<T>(items: readonly T[]): T {
       return items[Math.floor(this.next() * items.length)];
     },
-    /** True with probability `p`. */
     chance(p: number): boolean {
       return this.next() < p;
     },
@@ -128,7 +88,6 @@ function createRng(seed: number) {
 
 const rng = createRng(RNG_SEED);
 
-// ————————————————————————————— invented name material —————————————————————————————
 
 const GIVEN_NAMES = [
   "Anirban", "Nilay", "Adrita", "Rohit", "Sohini", "Debarghya", "Priyanka",
@@ -147,35 +106,17 @@ function inventedName(): string {
   return `${rng.pick(GIVEN_NAMES)} ${rng.pick(FAMILY_NAMES)}`;
 }
 
-/**
- * Brainware University identifiers.
- *
- * ## The two identifier systems, and why both exist
- *
- * The university issues a **student code** — `BWU/BCA/24/359` — which is what appears on
- * every mark sheet, certificate and notice board, and is what a student says when asked who
- * they are. It also issues an **email address** — `bwubca24359@brainwareuniversity.ac.in` —
- * which is the sign-in identifier.
- *
- * They encode the same facts (institution, programme, admission year, sequence) in two
- * different shapes because they are used by different people for different purposes. Both are
- * stored, and sign-in accepts either, so a student who remembers only their code can still
- * get in.
- */
 const EMAIL_DOMAIN = "brainwareuniversity.ac.in";
 
-/** `BWU/BCA/24/359` — institution, programme, admission year, sequence. */
 function studentCode(programmeCode: string, admissionYear: number, sequence: number): string {
   return `BWU/${programmeCode}/${String(admissionYear).slice(-2)}/${String(sequence).padStart(3, "0")}`;
 }
 
-/** `bwubca24359@brainwareuniversity.ac.in` — the same facts as a mailbox. */
 function studentEmail(programmeCode: string, admissionYear: number, sequence: number): string {
   const local = `bwu${programmeCode.toLowerCase()}${String(admissionYear).slice(-2)}${String(sequence).padStart(3, "0")}`;
   return `${local}@${EMAIL_DOMAIN}`;
 }
 
-/** `bwufaculty0123@brainwareuniversity.ac.in`. */
 function facultyEmail(sequence: number): string {
   return `bwufaculty${String(sequence).padStart(4, "0")}@${EMAIL_DOMAIN}`;
 }
@@ -184,13 +125,6 @@ function facultyCode(sequence: number): string {
   return `BWU/FAC/${String(sequence).padStart(4, "0")}`;
 }
 
-/**
- * The people whose accounts are fixed.
- *
- * Named students and their faculty are seeded with the exact identifiers the university
- * issued them, rather than generated ones, so that a reviewer can sign in as a known person
- * and find that person's real classes. Everything else is generated around them.
- */
 const NAMED_STUDENTS = [
   { name: "Anirban Banerjee", programme: "BCA", admissionYear: 2024, sequence: 359 },
   { name: "Nilay Bhattacharya", programme: "BCA", admissionYear: 2024, sequence: 307 },
@@ -221,37 +155,23 @@ const PROGRAMMES = [
     name: "Bachelor of Computer Applications",
     department: "BCA",
     years: 3,
-    /** Six semesters over three years. */
     terms: 6,
   },
 ] as const;
 
-/**
- * Course definitions, each placed in the semester it is actually taught.
- *
- * `semester` is carried on the course so the catalogue and the timetable can say "Programming
- * in C, Semester 3" without a separate mapping table. The four subjects the demonstration
- * faculty member teaches are marked `taughtBy: "yogi"` so the seeder can assign exactly those
- * to him rather than guessing from the department.
- */
 const COURSES = [
-  // Semester 1
   { code: "BCA101", title: "Digital Logic", department: "BCA", credits: 4, type: "theory", semester: 1, taughtBy: "yogi" },
   { code: "BCA102", title: "Computer Fundamentals", department: "BCA", credits: 3, type: "theory", semester: 1 },
   { code: "BCA103", title: "Mathematics for Computing", department: "BSC", credits: 3, type: "theory", semester: 1 },
-  // Semester 3
   { code: "BCA301", title: "Programming in C", department: "BCA", credits: 4, type: "theory", semester: 3, taughtBy: "yogi" },
   { code: "BCA302", title: "Data Structures", department: "BCA", credits: 4, type: "theory", semester: 3 },
   { code: "BCA303", title: "Object Oriented Programming", department: "BCA", credits: 3, type: "theory", semester: 3 },
-  // Semester 4
   { code: "BCA401", title: "HTML and Web Design", department: "BCA", credits: 3, type: "theory", semester: 4, taughtBy: "yogi" },
   { code: "BCA402", title: "Database Management Systems", department: "BCA", credits: 4, type: "theory", semester: 4 },
   { code: "BCA403", title: "Operating Systems", department: "BCA", credits: 3, type: "theory", semester: 4 },
-  // Semester 5
   { code: "BCA501", title: "Software Engineering", department: "BCA", credits: 4, type: "theory", semester: 5, taughtBy: "yogi" },
   { code: "BCA502", title: "Computer Networks", department: "BCA", credits: 4, type: "theory", semester: 5 },
   { code: "BCA503", title: "Software Engineering Laboratory", department: "BCA", credits: 2, type: "practical", semester: 5 },
-  // Semester 6
   { code: "BCA601", title: "Project Work", department: "BCA", credits: 6, type: "project", semester: 6 },
   { code: "BCA602", title: "Elective: Mobile Application Development", department: "BCA", credits: 3, type: "theory", semester: 6 },
 ] as const;
@@ -297,18 +217,6 @@ interface SeedSummary {
   calendarEntries: number;
 }
 
-/**
- * Term dates, anchored to the day the seeder runs.
- *
- * A fixed calendar would mean that a project demonstrated six months later has a term that
- * ended in the past — the timetable would have no classes today, the monitoring service
- * would find nothing to chase, and the feature being demonstrated would look broken for a
- * reason that has nothing to do with the code.
- *
- * The current term therefore starts ten weeks ago and runs four weeks ahead, so there is
- * genuine history behind today and real scheduled classes coming up. The previous term is
- * entirely in the past, which keeps the "history survives progression" behaviour.
- */
 function isoDate(offsetDays: number): string {
   return new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
 }
@@ -381,12 +289,9 @@ async function main(): Promise<void> {
 
   const summary = emptySummary();
 
-  // ————————————————————————————— wipe (only with --reset) —————————————————————————————
 
   if (RESET) {
     logger.warn("--reset supplied: removing academic data before seeding");
-    // Order matters: dependants first, so a partially completed wipe cannot leave a
-    // record referring to a document that no longer exists.
     for (const name of [
       COLLECTIONS.classOccurrences,
       COLLECTIONS.timetableEntries,
@@ -435,19 +340,10 @@ async function main(): Promise<void> {
     }
   }
 
-  /**
-   * One password hash reused for every seeded account.
-   *
-   * Argon2 is deliberately slow — hashing 300 passwords at the configured parameters
-   * would take minutes. The plaintext is a published, non-secret development
-   * credential, so reuse leaks nothing. It is printed at the end and is rejected by
-   * the password policy's common-password list in production.
-   */
   const SHARED_PASSWORD = "AmsSeed!2026#Demo";
   const sharedHash = await hasher.hash(SHARED_PASSWORD);
   logger.info("hashed the shared development password once and reused it for every account");
 
-  // ————————————————————————————— structure —————————————————————————————
 
   const departmentDocs = await DepartmentModel.insertMany(
     DEPARTMENTS.map((department) => ({ ...department, status: "active" as const })),
@@ -469,12 +365,6 @@ async function main(): Promise<void> {
   summary.programmes = programmeDocs.length;
   const programmeByCode = new Map(programmeDocs.map((doc) => [doc.code, doc]));
 
-  /**
-   * The three intakes the university currently has on roll.
-   *
-   * Ordered newest first so the youngest batch is created first; nothing depends on the
-   * order, but the section list reads naturally by year group.
-   */
   const ADMISSION_YEARS = [2024, 2025, 2026] as const;
   const ADMISSION_YEAR = ADMISSION_YEARS[0];
   const academicYearDocs = await AcademicYearModel.insertMany([
@@ -500,11 +390,6 @@ async function main(): Promise<void> {
   const currentYear = academicYearDocs.find((doc) => doc.isCurrent);
   const previousYear = academicYearDocs.find((doc) => !doc.isCurrent);
 
-  /**
-   * Two terms are seeded so that history spanning a term boundary can be exercised —
-   * which is how the "preserve academic history across progression" requirement is
-   * actually demonstrated rather than asserted.
-   */
   const termDocs = await AcademicTermModel.insertMany([
     {
       academicYearId: previousYear?._id,
@@ -583,7 +468,6 @@ async function main(): Promise<void> {
   );
   summary.courses = courseDocs.length;
 
-  // ————————————————————————————— policy and scheme —————————————————————————————
 
   await AttendancePolicyModel.create({
     name: "Institution default",
@@ -593,11 +477,6 @@ async function main(): Promise<void> {
     status: "active",
   });
 
-  /**
-   * One programme deviates from the institution default. This is the case that proves
-   * policy resolution actually cascades — if every programme used the same numbers, a
-   * bug in the cascade would be invisible.
-   */
   const strictProgramme = programmeByCode.get("BCA");
   await AttendancePolicyModel.create({
     name: "BCA — laboratory-weighted requirement",
@@ -650,7 +529,6 @@ async function main(): Promise<void> {
     revision: 1,
   });
 
-  // ————————————————————————————— people —————————————————————————————
 
   const ADMIN_EMAIL = REGISTRAR.email;
   await UserModel.create({
@@ -667,11 +545,6 @@ async function main(): Promise<void> {
 
   const facultyPerDepartment = 3;
   const facultyRows: Array<Record<string, unknown>> = [];
-  /**
-   * The demonstration faculty member occupies the first slot of the BCA department, so the
-   * account with the published email is genuinely the one assigned to the four subjects
-   * named below rather than a generated colleague.
-   */
   for (const department of departmentDocs) {
     for (let index = 0; index < facultyPerDepartment; index += 1) {
       const isNamedFaculty = department.code === NAMED_FACULTY.department && index === 0;
@@ -714,11 +587,6 @@ async function main(): Promise<void> {
   );
   summary.faculty = facultyProfiles.length;
 
-  /**
-   * Students are distributed across every section of the current intake so that each
-   * offering has a full roster and the attendance figures have enough members for the
-   * distribution to be meaningful.
-   */
   const studentsPerSection = Math.max(1, Math.ceil(STUDENT_COUNT / sectionDocs.length));
   const studentUserRows: Array<Record<string, unknown>> = [];
   const studentProfileRows: Array<Record<string, unknown>> = [];
@@ -731,10 +599,6 @@ async function main(): Promise<void> {
     for (let index = 0; index < studentsPerSection; index += 1) {
       const fullName = inventedName();
       const admissionYear = batch?.admissionYear ?? ADMISSION_YEAR;
-      /**
-       * The sequence is derived from the batch's admission year and the row index so that
-       * every code is unique per programme and year, matching the university's own scheme.
-       */
       const rollIndex = 1 + studentProfileRows.filter((row) => row.admissionYear === admissionYear).length;
       const programmeCode = programme?.code ?? "GEN";
       studentUserRows.push({
@@ -782,17 +646,6 @@ async function main(): Promise<void> {
   );
   summary.students = studentProfiles.length;
 
-  /**
-   * Pin the four named students.
-   *
-   * Applied after the bulk insert rather than woven into it because the generator's job is to
-   * produce a plausible cohort, and these four are not generated — they are real identifiers
-   * the university issued. Overriding four rows afterwards keeps the generator simple and
-   * makes it obvious in the diff which identifiers are fixed.
-   *
-   * All four are 2024 admissions, which is also the batch whose students are in Semester 5 —
-   * the semester the demonstration faculty member teaches Software Engineering to.
-   */
   const namedBatch = batchDocs.find(
     (batch) => batch.admissionYear === NAMED_STUDENTS[0].admissionYear &&
       String(batch.code).startsWith("BCA"),
@@ -814,7 +667,6 @@ async function main(): Promise<void> {
         { _id: profile._id },
         { $set: { fullName: person.name, email, enrollmentNumber: code, rollNumber: code } },
       );
-      // Keep the in-memory copies aligned, because the attendance and marks steps read them.
       profile.fullName = person.name;
       profile.email = email;
       profile.enrollmentNumber = code;
@@ -825,16 +677,7 @@ async function main(): Promise<void> {
     );
   }
 
-  // ————————————————————————————— offerings and rosters —————————————————————————————
 
-  /**
-   * Which semester each intake is currently in.
-   *
-   * A BCA is six semesters over three years, so an intake walks two semesters per year. The
-   * mapping is what stops a first-year student being enrolled on Software Engineering: each
-   * batch only receives offerings from its own semester, which is also what makes the faculty
-   * attendance selector meaningful — a class always belongs to one batch and one subject.
-   */
   const SEMESTER_BY_ADMISSION_YEAR: Record<number, number[]> = {
     2026: [1],
     2025: [3, 4],
@@ -842,21 +685,8 @@ async function main(): Promise<void> {
   };
 
   const offeringRows: Array<Record<string, unknown>> = [];
-  /**
-   * Every intake is seeded, not only the newest: the three year groups are what make the
-   * faculty "select a batch" step real rather than a single-option dropdown.
-   */
   const activeBatches = batchDocs.filter((doc) => String(doc.code).startsWith("BCA"));
 
-  /**
-   * Semester membership comes from the catalogue constant, not from the stored course row.
-   *
-   * `semester` is a property of *when the subject is taught*, which belongs to the programme
-   * structure rather than to the reusable course definition — the same course could sit in a
-   * different semester under a revised curriculum. Keeping the mapping in the seed means the
-   * course schema stays a plain catalogue.
-   */
-  // Widened to `string` keys: the stored rows carry a plain string code, not the literal union.
   const semesterByCourseCode = new Map<string, number>(
     COURSES.map((course) => [course.code as string, (course as { semester?: number }).semester ?? 0]),
   );
@@ -896,11 +726,6 @@ async function main(): Promise<void> {
     }
   }
 
-  /**
-   * A previous-term offering set is seeded too, so that a student's record spans two
-   * terms and the "history is preserved across progression" behaviour has something
-   * to be tested against.
-   */
   const previousIntakeCodes = PROGRAMMES.map((p) => `${p.code}-${ADMISSION_YEAR - 1}`);
   for (const batch of batchDocs.filter((doc) => previousIntakeCodes.includes(doc.code))) {
     const programme = programmeDocs.find((doc) => String(doc._id) === String(batch.programmeId));
@@ -928,17 +753,6 @@ async function main(): Promise<void> {
     }
   }
 
-  /**
-   * Minimal read shapes for inserted documents.
-   *
-   * These are declared explicitly for two reasons. First, `insertMany` infers its
-   * document type from the *input* array, and the input is deliberately built as
-   * loosely-typed rows, so without an annotation `offering._id` would be `unknown`.
-   * Second, Mongoose's own return type is a mapped type that is not assignable to
-   * itself across an assignment, so annotating with it produces a spurious error.
-   * Declaring only the fields this script actually reads is both precise and
-   * self-documenting.
-   */
   interface InsertedOffering {
     _id: Types.ObjectId;
     courseId: Types.ObjectId;
@@ -961,15 +775,6 @@ async function main(): Promise<void> {
     facultyByDepartment.set(key, [...(facultyByDepartment.get(key) ?? []), profile]);
   }
 
-  /**
-   * The four subjects the demonstration faculty member teaches.
-   *
-   * Identified by course code rather than by semester, because that is the fact: he teaches
-   * Digital Logic to the 2026 intake, Programming in C and HTML to the 2025 intake, and
-   * Software Engineering to the 2024 intake. Every offering of those courses is assigned to
-   * him, and every other offering goes to a departmental colleague — so signing in as him
-   * shows exactly those four subjects and nothing else.
-   */
   const DEMO_COURSE_CODES = ["BCA101", "BCA301", "BCA401", "BCA501"];
   const courseCodeById = new Map(courseDocs.map((course) => [String(course._id), course.code]));
   const demoFaculty = facultyProfiles.find((profile) => profile.fullName === NAMED_FACULTY.name);
@@ -979,10 +784,6 @@ async function main(): Promise<void> {
     const courseCode = courseCodeById.get(String(offering.courseId));
     const isDemoSubject = courseCode !== undefined && DEMO_COURSE_CODES.includes(courseCode);
 
-    /**
-     * A demonstration subject always goes to the named faculty member; anything else is
-     * distributed round-robin across the department so the cohort still looks staffed.
-     */
     const primary = isDemoSubject && demoFaculty ? demoFaculty : pool[index % pool.length];
     assignmentRows.push({
       courseOfferingId: offering._id,
@@ -993,8 +794,6 @@ async function main(): Promise<void> {
       assignedBy: null,
       isActive: true,
     });
-    // Every third offering has a co-instructor, so the "two instructors" code path is
-    // exercised rather than assumed.
     if (!isDemoSubject && index % 3 === 0 && pool.length > 1) {
       const coFaculty = pool[(index + 1) % pool.length];
       assignmentRows.push({
@@ -1011,11 +810,6 @@ async function main(): Promise<void> {
   const assignmentDocs = await FacultyAssignmentModel.insertMany(assignmentRows);
   summary.facultyAssignments = assignmentDocs.length;
 
-  /**
-   * Enrolment: every student in a section is enrolled on every offering of that
-   * section. The unique index `{courseOfferingId, studentUserId}` is the guarantee
-   * that this cannot produce a duplicate even if the loop above is changed.
-   */
   const profileBySection = new Map<string, typeof studentProfiles>();
   for (const profile of studentProfiles) {
     const key = String(profile.sectionId);
@@ -1040,7 +834,6 @@ async function main(): Promise<void> {
     }
   }
 
-  // Chunked so a single insertMany never approaches the 100 000-operation ceiling.
   const ENROLMENT_BATCH = 2000;
   interface InsertedEnrolment {
     _id: Types.ObjectId;
@@ -1056,7 +849,6 @@ async function main(): Promise<void> {
   }
   summary.enrolments = enrolmentDocs.length;
 
-  // Keep the denormalised counter truthful after the bulk insert.
   for (const offering of offeringDocs) {
     const count = enrolmentDocs.filter(
       (enrolment) => String(enrolment.courseOfferingId) === String(offering._id),
@@ -1070,23 +862,15 @@ async function main(): Promise<void> {
     enrolmentsByOffering.set(key, [...(enrolmentsByOffering.get(key) ?? []), enrolment]);
   }
 
-  // ————————————————————————————— attendance —————————————————————————————
 
-  /**
-   * Attendance is generated with a per-student latent "reliability" so the resulting
-   * distribution is realistic rather than uniform noise: most students sit in the
-   * 80–95% band, a minority is deliberately near the threshold, and a small group is
-   * clearly short. A uniform distribution would produce almost no shortage cases and
-   * therefore would not exercise the feature the product exists for.
-   */
   const reliabilityByStudent = new Map<string, number>();
   for (const profile of studentProfiles) {
     const draw = rng.next();
     let reliability: number;
-    if (draw < 0.06) reliability = 0.55 + rng.next() * 0.12; // clearly short
-    else if (draw < 0.2) reliability = 0.72 + rng.next() * 0.06; // hovering at the line
-    else if (draw < 0.85) reliability = 0.82 + rng.next() * 0.1; // comfortable
-    else reliability = 0.95 + rng.next() * 0.05; // near-perfect
+    if (draw < 0.06) reliability = 0.55 + rng.next() * 0.12;
+    else if (draw < 0.2) reliability = 0.72 + rng.next() * 0.06;
+    else if (draw < 0.85) reliability = 0.82 + rng.next() * 0.1;
+    else reliability = 0.95 + rng.next() * 0.05;
     reliabilityByStudent.set(String(profile.userId), Math.min(0.995, reliability));
   }
 
@@ -1097,14 +881,10 @@ async function main(): Promise<void> {
       (assignment) => String(assignment.courseOfferingId) === String(offering._id),
     );
     const facultyUserId = instructors[0]?.facultyUserId;
-    // Two classes a week for the configured number of weeks.
     const meetingCount = WEEKS_OF_CLASSES * 2;
     for (let meeting = 0; meeting < meetingCount; meeting += 1) {
       const dayOffset = meeting * 3 + (meeting % 2 === 0 ? 0 : 1);
       const date = new Date(termStart.getTime() + dayOffset * 86_400_000);
-      // Offsetting by the offering index varies the period across the timetable while
-      // staying deterministic; deriving it from the ObjectId produced NaN for a
-      // hexadecimal suffix and therefore an undefined slot.
       const slot = SLOTS[(meeting + offeringIndex) % SLOTS.length] as string;
       const isCancelled = rng.chance(0.03);
       sessionRows.push({
@@ -1120,8 +900,6 @@ async function main(): Promise<void> {
         endTime: `${String(10 + (meeting % 6)).padStart(2, "0")}:00`,
         topic: rng.pick(TOPICS),
         status: isCancelled ? ("cancelled" as const) : ("held" as const),
-        // A small number of sessions is left as a draft so the faculty "pending
-        // attendance" workflow has real work to show.
         submissionState: rng.chance(0.04) ? ("draft" as const) : ("submitted" as const),
         counts: { total: 0, present: 0, absent: 0, late: 0, excused: 0, unmarked: 0 },
         submittedAt: new Date(),
@@ -1153,7 +931,7 @@ async function main(): Promise<void> {
 
   const recordRows: Array<Record<string, unknown>> = [];
   for (const session of sessionDocs) {
-    if (session.status === "cancelled") continue; // a cancelled class has no marks
+    if (session.status === "cancelled") continue;
     const roster = enrolmentsByOffering.get(String(session.courseOfferingId)) ?? [];
     for (const enrolment of roster) {
       const reliability = reliabilityByStudent.get(String(enrolment.studentUserId)) ?? 0.85;
@@ -1188,7 +966,6 @@ async function main(): Promise<void> {
     summary.attendanceRecords += Math.min(RECORD_BATCH, recordRows.length - index);
   }
 
-  // Recompute the session count snapshots from the records that were actually written.
   const countsBySession = new Map<string, Record<string, number>>();
   for (const record of recordRows) {
     const key = String(record["sessionId"]);
@@ -1218,15 +995,8 @@ async function main(): Promise<void> {
     );
   }
 
-  // ————————————————————————————— assessments —————————————————————————————
 
   const scheme = DEFAULT_ASSESSMENT_SCHEME;
-  /**
-   * Typed explicitly rather than as `Record<string, unknown>`. The marks distribution
-   * below reads `assessment.maxMarks`, and an untyped row array would make that
-   * `unknown` — which is exactly how a units bug (marks out of 10 scaled by 20) slips
-   * through a compiler.
-   */
   interface AssessmentSeedRow {
     courseOfferingId: Types.ObjectId;
     sectionId: Types.ObjectId;
@@ -1245,8 +1015,6 @@ async function main(): Promise<void> {
   }
   const assessmentRows: AssessmentSeedRow[] = [];
   for (const offering of offeringDocs) {
-    // Only the programme's own theory courses carry a CT and an assignment, which keeps
-    // the dataset a realistic size while covering every assessment type.
     const course = courseDocs.find((doc) => String(doc._id) === String(offering.courseId));
     if (!course || course.courseType === "practical") continue;
 
@@ -1283,8 +1051,6 @@ async function main(): Promise<void> {
         maxMarks: ct2Component?.defaultMaxMarks ?? 20,
         weightagePercent: ct2Component?.weightagePercent ?? 15,
         assessmentDate: new Date(Date.UTC(2025, 9, 9)),
-        // Left in draft so the faculty workflow has unpublished work, and so the
-        // "students must not see draft results" rule is exercised end to end.
         state: "draft",
         instructions: "Closed book. Answer all questions.",
         publishedAt: null,
@@ -1334,10 +1100,8 @@ async function main(): Promise<void> {
       let marks: number | null = null;
 
       if (roll > 0.97) {
-        // A decided outcome with no mark — the case that must never render as zero.
         status = assessment.type === "assignment" ? "not_submitted" : "absent";
       } else if (roll > 0.94) {
-        // Genuinely outstanding work. Deliberately more likely on the draft CT-2.
         status = published ? "graded" : "not_graded";
         if (status === "graded") {
           marks = Math.round(assessment.maxMarks * (0.4 + reliability * 0.5) * 10) / 10;
@@ -1375,19 +1139,7 @@ async function main(): Promise<void> {
   }
 
 
-  // ————————————————————————————— timetable —————————————————————————————
 
-  /**
-   * A weekly timetable for the current term, built from the faculty assignments.
-   *
-   * Each offering already knows its section and its primary instructor, so a slot is
-   * "that offering, on this weekday, in this period". The periods are spaced across the
-   * teaching day and each section gets its own lane, which is what stops two subjects
-   * colliding in the same section — the conflict rule the admin UI enforces.
-   *
-   * A few periods are deliberately left unscheduled so the monitoring dashboard has
-   * genuinely empty slots rather than a perfectly packed grid.
-   */
   const PERIODS = [
     { period: "P1", startTime: "09:00", endTime: "10:00" },
     { period: "P2", startTime: "10:00", endTime: "11:00" },
@@ -1412,7 +1164,6 @@ async function main(): Promise<void> {
     ) as { facultyUserId?: Types.ObjectId } | undefined;
     if (!assignment?.facultyUserId) continue;
 
-    // Deterministic slot choice, so re-seeding produces the same grid.
     const slotIndex = timetableRows.length;
     const dayOfWeek = TEACHING_DAYS[slotIndex % TEACHING_DAYS.length] as number;
     const period = PERIODS[slotIndex % PERIODS.length] as (typeof PERIODS)[number];
@@ -1435,12 +1186,6 @@ async function main(): Promise<void> {
     });
   }
 
-  /**
-   * Inserted with `ordered: false` because the unique section-slot index may reject a
-   * row where two offerings share a section and a period. That is a legitimate
-   * collision in a generated grid, and skipping it is correct: the timetable simply
-   * omits the duplicate rather than the whole seed failing.
-   */
   if (timetableRows.length > 0) {
     try {
       const inserted = await TimetableEntryModel.insertMany(timetableRows, { ordered: false });
@@ -1455,7 +1200,6 @@ async function main(): Promise<void> {
     }
   }
 
-  /** Holiday: one institution-wide non-working day inside the term. */
   const holidayDate = new Date(`${currentTerm.startDate}T00:00:00.000Z`);
   holidayDate.setUTCDate(holidayDate.getUTCDate() + 14);
   await CalendarEntryModel.findOneAndUpdate(
@@ -1473,7 +1217,6 @@ async function main(): Promise<void> {
   );
   summary.calendarEntries = 1;
 
-  // Occurrences are materialised from the rules, skipping holidays by construction.
   const generatedOccurrences = await generateOccurrencesForWindow({
     from: new Date(`${currentTerm.startDate}T00:00:00.000Z`),
     to: new Date(`${currentTerm.endDate}T00:00:00.000Z`),
@@ -1482,7 +1225,6 @@ async function main(): Promise<void> {
   });
   summary.classOccurrences = generatedOccurrences.created;
 
-  // ————————————————————————————— report —————————————————————————————
 
   logger.info({ ...summary, seed: RNG_SEED }, "seed complete");
   logger.warn(

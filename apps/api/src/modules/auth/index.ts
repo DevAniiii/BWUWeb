@@ -1,10 +1,3 @@
-/**
- * Authentication and authorisation module.
- *
- * The public surface is deliberately narrow: the router for the composition root,
- * the two middlewares that every protected route depends on, and the session
- * helpers that the composition root needs to install cookies.
- */
 
 export { createAuthRouter } from "./auth.routes.js";
 export {

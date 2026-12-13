@@ -14,17 +14,6 @@ import { notFound } from "../../infra/errors/app-error.js";
 import { requireIso, toId, toUserRef } from "../../infra/serialisation.js";
 import { AuditLogModel, type AuditLogFields } from "./audit.model.js";
 
-/**
- * Audit log search.
- *
- * Read-only, and that is the point: there is no update route and no delete route
- * anywhere in the application. The audit trail's value depends entirely on the
- * application being unable to rewrite it, so the absence of those routes is a
- * deliberate property rather than an unimplemented feature. (A database administrator
- * with the right role could still modify the collection directly — that is what
- * MongoDB's own access control and a write-once backup are for, and it is documented
- * as a residual risk in `docs/architecture/security-model.md`.)
- */
 
 function toAuditDto(document: AuditLogFields & { _id: unknown }): AuditLogDto {
   return {
@@ -54,14 +43,6 @@ function toAuditDto(document: AuditLogFields & { _id: unknown }): AuditLogDto {
   };
 }
 
-/**
- * Resolves actor display names for a batch of entries.
- *
- * Each writer stamps the actor's id and, where it has one to hand, their name. Rather than
- * threading the principal through every service just to fill a display field, the name is
- * resolved here in a single `$in` query per page. The stored `actorName` still wins when it
- * is present, so a historical entry keeps the name the person had at the time.
- */
 async function resolveActorNames(
   rows: ReadonlyArray<{ actorUserId: unknown; actorName: string | null }>,
 ): Promise<Map<string, string>> {
@@ -91,11 +72,6 @@ export function createAuditRouter(deps: Deps): Router {
         try {
           const query = queryOf<ReturnType<typeof listAuditLogsQuerySchema.parse>>(request);
 
-          /**
-           * The filter is built from an explicit allow-list of indexed fields. A query
-           * parameter is never passed through to the driver, which is what prevents a
-           * crafted `filter` object from reaching MongoDB as an operator expression.
-           */
           const filter: Record<string, unknown> = {};
           if (query.action) filter["action"] = query.action;
           if (query.actorUserId) filter["actorUserId"] = query.actorUserId;
@@ -109,9 +85,6 @@ export function createAuditRouter(deps: Deps): Router {
             filter["at"] = range;
           }
           if (query.search) {
-            // Anchored, escaped, and bounded: a user-supplied regular expression must
-            // never be able to run unescaped against the server, which is a
-            // denial-of-service vector as well as an injection concern.
             const term = query.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").slice(0, 120);
             filter["$or"] = [
               { resourceLabel: { $regex: term, $options: "i" } },
@@ -120,8 +93,6 @@ export function createAuditRouter(deps: Deps): Router {
           }
 
           const skip = (query.page - 1) * query.pageSize;
-          // Index `{ at: -1 }` serves the default ordering and the date range; the
-          // other filters fall through to their own compound indexes.
           const [rows, total] = await Promise.all([
             AuditLogModel.find(filter).sort({ at: -1, _id: -1 }).skip(skip).limit(query.pageSize).lean(),
             AuditLogModel.countDocuments(filter),
@@ -173,14 +144,6 @@ export function createAuditRouter(deps: Deps): Router {
     },
   );
 
-  /**
-   * The history of one record.
-   *
-   * This is the query an investigation actually makes — "what happened to *this*
-   * mark?" — and it is served by the compound index
-   * `{ resourceType: 1, resourceId: 1, at: -1 }`, so it stays index-only even as the
-   * log grows into the millions of rows.
-   */
   router.get(
     "/audit-logs/resource/:resourceType/:resourceId",
     deps.authenticate,

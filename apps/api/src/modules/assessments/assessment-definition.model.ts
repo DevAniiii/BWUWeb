@@ -6,45 +6,16 @@ import type { AssessmentState, AssessmentType } from "@ams/contracts";
 
 import { COLLECTIONS, actorFields, baseSchemaOptions } from "../../infra/db/schema-conventions.js";
 
-/**
- * Assessment definitions (CT-1, CT-2 and assignments only).
- *
- * A definition is the *slot* — "CT-1 for CS301 section A, term 2026-ODD, out of
- * 20" — not a student's mark. Splitting the two means the maximum, the weightage
- * and the publication state live in one place, so a mark can never be interpreted
- * against a different maximum than the one it was entered under.
- *
- * Two invariants are enforced by the database rather than by the service, because
- * they are the ones a concurrent request can otherwise break:
- *
- *  - `unique { courseOfferingId, type, sequence }` is the duplicate guard: a course
- *    cannot have two CT-1 slots both numbered 1. The service still translates the
- *    resulting duplicate-key error into a `duplicateRecord` AppError so the caller
- *    receives a usable message.
- *  - `resultsVersion` is a random token regenerated on every result write. A client
- *    that loaded a grid sends it back as `expectedDefinitionVersion`; a mismatch
- *    means the grid is stale (the maximum or the roster changed) and the save is
- *    rejected rather than silently reinterpreted.
- *
- * The document interface is declared explicitly and passed to `Schema<…>` rather
- * than derived with `InferSchemaType`. `baseSchemaOptions` is a widened
- * `SchemaOptions` value, and inferring through it collapses the raw document type
- * to `{}` — which silently removes every field from the type while leaving the
- * runtime schema intact. An explicit interface cannot drift silently.
- */
 
 export interface AssessmentDefinitionFields {
   courseOfferingId: Types.ObjectId;
-  /** Denormalised from the offering so term/section filters stay index-only. */
   sectionId: Types.ObjectId;
   termId: Types.ObjectId;
   programmeId: Types.ObjectId;
 
-  /** Component key from the offering's scheme, e.g. `ct1` or `assignments`. */
   componentKey: string | null;
   type: AssessmentType;
   title: string;
-  /** Ordering within a type: CT-1 is 1, the second assignment is 2, and so on. */
   sequence: number;
   maxMarks: number;
   weightagePercent: number | null;
@@ -58,10 +29,6 @@ export interface AssessmentDefinitionFields {
   archivedAt: Date | null;
   archiveReason: string | null;
 
-  /**
-   * Random token, regenerated on every result write. Clients echo it back as
-   * `expectedDefinitionVersion`; see the module comment above.
-   */
   resultsVersion: string;
 
   createdBy: Types.ObjectId | null;
@@ -109,19 +76,15 @@ const assessmentDefinitionSchemaDefinition = new Schema<AssessmentDefinitionFiel
   baseSchemaOptions,
 );
 
-// The duplicate guard. A course cannot define two CT-1 slots numbered 1.
 assessmentDefinitionSchemaDefinition.index(
   { courseOfferingId: 1, type: 1, sequence: 1 },
   { unique: true, name: "uniq_offering_type_sequence" },
 );
-// Grid/list read path: definitions of one offering filtered by publication state.
 assessmentDefinitionSchemaDefinition.index(
   { courseOfferingId: 1, state: 1 },
   { name: "offering_state" },
 );
-// Term dashboards and administrator workflow counters.
 assessmentDefinitionSchemaDefinition.index({ termId: 1, state: 1 }, { name: "term_state" });
-// "Most recent assessments" ordering.
 assessmentDefinitionSchemaDefinition.index({ assessmentDate: -1 }, { name: "assessment_date_desc" });
 
 export type AssessmentDefinitionDocument = HydratedDocument<AssessmentDefinitionFields>;
@@ -132,7 +95,6 @@ export const AssessmentDefinitionModel = model<AssessmentDefinitionFields>(
   COLLECTIONS.assessmentDefinitions,
 );
 
-/** Generates the token used for `resultsVersion`; exported for tests and tooling. */
 export function newResultsVersion(): string {
   return randomBytes(12).toString("hex");
 }

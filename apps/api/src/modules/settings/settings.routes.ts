@@ -27,22 +27,6 @@ import {
   type AttendancePolicyRowFields,
 } from "./settings.model.js";
 
-/**
- * Institutional settings and academic policy.
- *
- * Two separate capabilities are enforced, and the distinction is deliberate:
- *
- *  - `settings:manage` governs day-to-day configuration — institution profile,
- *    session timeouts, retention windows. A registrar holds this.
- *  - `permission:manage` governs who may do what. It is a strictly narrower capability,
- *    because an account that can grant itself a permission has effectively escalated
- *    to root; keeping the two apart means the permission to change permissions can be
- *    held by one or two people while configuration stays with the operations team.
- *
- * Every write records a field-level diff in the audit log. A settings change alters
- * behaviour for every user, so "who changed the attendance requirement, and from what
- * to what" must be answerable.
- */
 export function createSettingsRouter(deps: Deps): Router {
   const router = Router();
   const settings = createSettingsService({
@@ -51,11 +35,6 @@ export function createSettingsRouter(deps: Deps): Router {
     },
   });
 
-  /**
-   * Resolves a scope reference to a display label so the administrator sees
-   * "B.Tech CSE" rather than an identifier it cannot interpret. One batched lookup per
-   * collection, never per row.
-   */
   async function resolveScopeLabels(
     rows: ReadonlyArray<{ scope: string; scopeRefId: unknown }>,
   ): Promise<Map<string, { id: string; code: string; name: string }>> {
@@ -127,7 +106,6 @@ export function createSettingsRouter(deps: Deps): Router {
     };
   }
 
-  // ————————————————————————————— institutional settings —————————————————————————————
 
   router.get("/settings", deps.authenticate, deps.requirePermission("settings:read"), (request, response, next) => {
     void (async () => {
@@ -176,14 +154,7 @@ export function createSettingsRouter(deps: Deps): Router {
     },
   );
 
-  // ————————————————————————————— permissions —————————————————————————————
 
-  /**
-   * The permission catalogue, grouped for the administrator's editor.
-   *
-   * Served rather than duplicated in the client so the labels and groupings cannot
-   * drift from the strings the API actually enforces.
-   */
   router.get(
     "/settings/permissions/catalogue",
     deps.authenticate,
@@ -236,8 +207,6 @@ export function createSettingsRouter(deps: Deps): Router {
             userAgent: typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : null,
           });
 
-          // Accounts holding this role are signed out: a permission change must take
-          // effect now, not when each session happens to expire.
           const { UserModel } = await import("../users/user.model.js");
           const affected = await UserModel.find({ roles: input.role }, { _id: 1 }).lean();
           await Promise.all(
@@ -258,7 +227,6 @@ export function createSettingsRouter(deps: Deps): Router {
     },
   );
 
-  // ————————————————————————————— attendance policies —————————————————————————————
 
   router.get(
     "/settings/attendance-policies",
@@ -290,8 +258,6 @@ export function createSettingsRouter(deps: Deps): Router {
       void (async () => {
         try {
           const principal = principalOf(request);
-          // Typed from the shared schema rather than as a loose record, so `scope` is
-          // the real union and the indexed filter below is checked.
           const input = bodyOf<UpsertAttendancePolicyRequest>(request);
           const existing = await AttendancePolicyModel.findOne({
             scope: input.scope,
@@ -367,7 +333,6 @@ export function createSettingsRouter(deps: Deps): Router {
     },
   );
 
-  // ————————————————————————————— assessment schemes —————————————————————————————
 
   router.get(
     "/settings/assessment-schemes",

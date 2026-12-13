@@ -3,19 +3,6 @@ import { z } from "zod";
 import { calendarDateSchema, instantSchema, listQuerySchema, objectIdSchema } from "./common/primitives.js";
 import { userRefSchema } from "./common/dto.js";
 
-/**
- * Audit log contracts.
- *
- * The log is append-oriented: entries are created by the application and are
- * never updated or deleted through the API. Veracity matters more than
- * completeness, so an entry records what actually changed (a field-level diff),
- * who did it, from where, and the correlation identifier that ties it to the
- * request that caused it.
- *
- * Secrets are excluded by construction: services pass an explicit allow-listed
- * snapshot to the audit writer, and the writer additionally redacts any key whose
- * name looks credential-like. See docs/architecture/security-model.md.
- */
 
 export const AUDIT_ACTIONS = [
   "auth.login_succeeded",
@@ -159,7 +146,6 @@ export const auditLogDtoSchema = z.object({
   action: auditActionSchema,
   actionLabel: z.string(),
   actor: userRefSchema.nullable(),
-  /** Preserved even if the account is later removed, for accountability. */
   actorRole: z.string().nullable(),
   resourceType: z.string(),
   resourceId: objectIdSchema.nullable(),
@@ -181,7 +167,6 @@ export const listAuditLogsQuerySchema = listQuerySchema.extend({
   resourceId: objectIdSchema.optional(),
   from: calendarDateSchema.optional(),
   to: calendarDateSchema.optional(),
-  /** Full-text search across resource labels and reasons. */
   requestId: z.string().max(64).optional(),
 });
 export type ListAuditLogsQuery = z.infer<typeof listAuditLogsQuerySchema>;

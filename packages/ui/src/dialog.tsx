@@ -6,22 +6,9 @@ import type { ReactNode } from "react";
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Dialog.
- *
- * Radix provides the three things that are easy to get wrong by hand and
- * expensive to get wrong in an administrative tool: focus is trapped inside the
- * panel and restored to the trigger on close, `Escape` always closes, and the
- * panel is labelled by its own title via `aria-labelledby`.
- *
- * The composed props (`title`, `description`, `footer`) exist so a caller cannot
- * accidentally render a dialog with no accessible name — `title` is required by
- * the type.
- */
 export interface DialogProps {
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
-  /** Rendered as the trigger via `asChild`; omit for a fully controlled dialog. */
   readonly trigger?: ReactNode;
   readonly title: string;
   readonly description?: string;

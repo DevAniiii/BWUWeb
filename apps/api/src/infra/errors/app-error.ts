@@ -4,29 +4,11 @@ import {
   type ApiFieldIssue,
 } from "@ams/contracts";
 
-/**
- * The application error type.
- *
- * Every expected failure — a record that does not exist, a permission the caller
- * lacks, a duplicate enrolment — is raised as an `AppError` carrying a code from
- * the shared catalogue. That gives three things a raw `throw new Error` cannot:
- *
- *  - a stable machine-readable code the client can branch on;
- *  - an HTTP status that is chosen once, next to the meaning of the failure;
- *  - a hard boundary between *expected* failures, whose messages are safe to
- *    return, and *unexpected* ones, whose details must never leave the server.
- *
- * `isOperational` is what the error handler uses to decide whether to expose the
- * message. Anything that is not an `AppError` is treated as a bug and reported to
- * the client as a generic `INTERNAL_ERROR` with only a correlation id.
- */
 
 export interface AppErrorOptions {
-  /** Overrides the catalogue default, e.g. 403 instead of 409 for a scope denial. */
   readonly status?: number;
   readonly issues?: readonly ApiFieldIssue[];
   readonly details?: Readonly<Record<string, unknown>>;
-  /** Wraps the underlying cause for logging; never serialised to the client. */
   readonly cause?: unknown;
 }
 
@@ -37,7 +19,6 @@ export class AppError extends Error {
   public readonly issues?: readonly ApiFieldIssue[];
   public readonly details?: Readonly<Record<string, unknown>>;
   public override readonly cause?: unknown;
-  /** Expected failures are safe to describe to the caller. */
   public readonly isOperational = true;
 
   constructor(code: ApiErrorCode, message: string, options: AppErrorOptions = {}) {
@@ -55,7 +36,6 @@ export class AppError extends Error {
   }
 }
 
-/** 422 with per-field detail, produced by the request validator. */
 export function validationError(
   message: string,
   issues: readonly ApiFieldIssue[],
@@ -78,12 +58,6 @@ export function sessionExpired(message = "Your session has expired. Sign in agai
   return new AppError("SESSION_EXPIRED", message);
 }
 
-/**
- * The caller is authenticated and holds the permission, but not for *this* record.
- *
- * The message is intentionally vague. Telling an unauthorised caller that a record
- * exists but belongs to someone else leaks the existence of academic records.
- */
 export function scopeDenied(message = "You do not have access to this record"): AppError {
   return new AppError("SCOPE_DENIED", message, { status: 403 });
 }
@@ -133,7 +107,6 @@ export function rateLimited(retryAfterSeconds: number, message?: string): AppErr
   );
 }
 
-/** A dependency the request genuinely cannot proceed without is unavailable. */
 export function dependencyUnavailable(dependency: string, cause?: unknown): AppError {
   return new AppError(
     "DEPENDENCY_UNAVAILABLE",
@@ -147,7 +120,6 @@ export function internalError(message = "Something went wrong", cause?: unknown)
   return error;
 }
 
-/** Payload larger than the configured request limit. */
 export function payloadTooLarge(limitBytes: number): AppError {
   return new AppError(
     "PAYLOAD_TOO_LARGE",

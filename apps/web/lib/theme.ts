@@ -1,16 +1,3 @@
-/**
- * Theme preference.
- *
- * The preference is persisted twice on purpose. `localStorage` is the normal
- * store, but it is unavailable in private-mode Safari and in a cookie-blocked
- * iframe, and it cannot be read by the server. The cookie is written as well so
- * (a) the pre-paint script has a fallback that is always present on the request
- * and (b) a future server-rendered `class` on `<html>` can eliminate the flash
- * entirely rather than merely shortening it.
- *
- * Nothing here runs on the server; the script is inlined into the document head
- * and executes before the first paint.
- */
 export const THEME_COOKIE = "ams_theme";
 export const SIDEBAR_COOKIE = "ams_sidebar";
 
@@ -24,12 +11,6 @@ export function isThemePreference(value: string | null | undefined): value is Th
   return value === "light" || value === "dark" || value === "system";
 }
 
-/**
- * Inlined verbatim in `app/layout.tsx`, ahead of any stylesheet, so the `dark`
- * class is on `<html>` before the browser paints the first frame. It must stay
- * dependency-free, synchronous, and wrapped in `try`/`catch`: a theme script that
- * throws leaves the whole page unstyled in a dark-preferring browser.
- */
 export const THEME_INIT_SCRIPT = `(function(){try{
 var name=${JSON.stringify(THEME_COOKIE)};
 var match=document.cookie.match(new RegExp("(?:^|; )"+name+"=([^;]*)"));
@@ -45,8 +26,6 @@ root.dataset.theme=pref;
 
 export function writeThemeCookie(preference: ThemePreference): void {
   if (typeof document === "undefined") return;
-  // One year, path-scoped to the app, `SameSite=Lax`. Not `HttpOnly` because the
-  // client must be able to update it, and it carries no secret.
   document.cookie = `${THEME_COOKIE}=${preference}; path=/; max-age=31536000; samesite=lax`;
 }
 

@@ -27,21 +27,7 @@ import {
   type AnnouncementFields,
 } from "./announcement.model.js";
 
-/**
- * Announcements.
- *
- * The read path is deliberately two queries rather than N+1:
- *
- *   1. one indexed `$or` over the viewer's audience tokens returns the page of
- *      announcements (see `announcement.model.ts` for the token design);
- *   2. one batched `announcement_reads` lookup resolves `read` for the whole page.
- *
- * The viewer's tokens are derived by a fixed number of queries — profile,
- * enrolments, assignments, the offerings those assignments point at — regardless
- * of how many announcements come back.
- */
 
-/** Cache domain for the per-viewer recent list; the group version covers the rest. */
 function recentDomain(userId: string): string {
   return `recent:${userId}`;
 }
@@ -69,14 +55,12 @@ export interface AnnouncementsService {
   listForViewer(principal: AuthenticatedPrincipal, query: ListAnnouncementsQuery): Promise<AnnouncementPage>;
   listForAdmin(query: ListAnnouncementsQuery): Promise<AnnouncementPage>;
   markRead(userId: string, announcementIds: readonly string[]): Promise<{ updated: number }>;
-  /** Dashboard hook: the pinned-first slice of the viewer feed, cached per user. */
   recentForViewer(principal: AuthenticatedPrincipal, limit: number): Promise<AnnouncementDto[]>;
 }
 
 export function createAnnouncementsService(deps: Deps): AnnouncementsService {
   const { logger } = deps;
 
-  // ————————————————————————————— helpers —————————————————————————————
   function oid(value: string | null | undefined): Types.ObjectId | null {
     if (!value || !Types.ObjectId.isValid(value)) return null;
     return new Types.ObjectId(value);
@@ -90,18 +74,10 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     );
   }
 
-  /** Escapes user input before it reaches a `$regex`, so `.` cannot become a wildcard. */
   function escapeRegex(value: string): string {
     return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
-  /**
-   * The scope tokens a viewer belongs to, derived once.
-   *
-   * Fixed query count: student profile (or faculty profile), active enrolments,
-   * active faculty assignments, and the offerings those assignments reference.
-   * Nothing here scales with the number of announcements returned.
-   */
   async function viewerTokenSets(principal: AuthenticatedPrincipal): Promise<{
     audienceTokens: string[];
     scopeTokens: string[];
@@ -118,7 +94,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     }
     if (principal.primaryRole === "admin") audienceTokens.add("administrator");
 
-    // Index: `student_profiles.userId` unique.
     const student = await deps.mongo.connection
       .collection(COLLECTIONS.studentProfiles)
       .findOne<{
@@ -134,20 +109,16 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
       if (student.sectionId) scopeTokens.add(`section:${toId(student.sectionId)}`);
     }
 
-    // Index: `faculty_profiles.userId` unique.
     const faculty = await deps.mongo.connection
       .collection(COLLECTIONS.facultyProfiles)
       .findOne<{ departmentId?: unknown }>({ userId });
     if (faculty?.departmentId) scopeTokens.add(`department:${toId(faculty.departmentId)}`);
 
-    // Index: `enrolments { courseOfferingId: 1, studentUserId: 1 }` is unique; the
-    // `{ studentUserId: 1, status: 1, termId: 1 }` index serves this predicate.
     const enrolments = await deps.mongo.connection
       .collection(COLLECTIONS.enrolments)
       .find({ studentUserId: userId, status: "active" }, { projection: { courseOfferingId: 1 } })
       .toArray();
 
-    // Index: `faculty_assignments { facultyUserId: 1, isActive: 1 }`.
     const assignments = await deps.mongo.connection
       .collection(COLLECTIONS.facultyAssignments)
       .find({ facultyUserId: userId, isActive: true }, { projection: { courseOfferingId: 1 } })
@@ -162,8 +133,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     ];
 
     if (offeringIds.length > 0) {
-      // Index: `course_offerings._id` primary key; `courseOfferings` is the only
-      // collection whose *section* a viewer inherits from an offering.
       const offerings = await deps.mongo.connection
         .collection(COLLECTIONS.courseOfferings)
         .find({ _id: { $in: offeringIds } }, { projection: { sectionId: 1 } })
@@ -177,7 +146,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     return { audienceTokens: [...audienceTokens], scopeTokens: [...scopeTokens] };
   }
 
-  /** The indexed `$or` described in `announcement.model.ts`. */
   function audienceFilter(tokens: readonly string[]): Record<string, unknown>[] {
     const byAudience = new Map<string, string[]>();
     for (const token of tokens) {
@@ -201,11 +169,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     }));
   }
 
-  /**
-   * Resolves the display reference for each document's scope, batched per scope
-   * type. An announcement whose scope record was deleted simply serialises with
-   * `scope: null` rather than failing the whole page.
-   */
   async function loadScopeRefs(rows: readonly AnnouncementRow[]) {
     const result = new Map<string, { id: string; code: string; name: string }>();
     const byType = new Map<string, Types.ObjectId[]>();
@@ -225,8 +188,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
 
     for (const [scopeType, ids] of byType) {
       if (scopeType === "course_offering") {
-        // Index: `course_offerings._id`; the course join is the `courses.code`
-        // unique index. One query for the whole page.
         const offerings = await deps.mongo.connection
           .collection(COLLECTIONS.courseOfferings)
           .find({ _id: { $in: ids } }, { projection: { courseId: 1 } })
@@ -269,7 +230,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     return result;
   }
 
-  /** One batched user lookup for every distinct actor on the page. */
   async function loadActors(rows: readonly AnnouncementRow[]) {
     const ids = new Set<string>();
     for (const row of rows) {
@@ -277,7 +237,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
       if (row.publishedByUserId) ids.add(toId(row.publishedByUserId));
     }
     if (ids.size === 0) return new Map<string, ReturnType<typeof toUserRef>>();
-    // Index: `users._id` primary key.
     const actorIds = [...ids]
       .map((value) => oid(value))
       .filter((value): value is Types.ObjectId => value !== null);
@@ -288,7 +247,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     return new Map(users.map((user) => [toId(user["_id"]), toUserRef(user)]));
   }
 
-  /** One batched read lookup; `read` is a single indexed query for the whole page. */
   async function loadReadMarkers(
     userId: string | null,
     rows: readonly AnnouncementRow[],
@@ -296,7 +254,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     if (!userId || rows.length === 0) return new Set();
     const userObjectId = oid(userId);
     if (!userObjectId) return new Set();
-    // Index: `announcement_reads` unique `{ announcementId: 1, userId: 1 }` prefix.
     const markers = await AnnouncementReadModel.find({
       userId: userObjectId,
       announcementId: { $in: rows.map((row) => row._id) },
@@ -359,14 +316,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     return rows.map((row) => serialise(row, { scopeRefs, actors, readIds, now }));
   }
 
-  /**
-   * Shared listing pipeline.
-   *
-   * The `$match` is served by `{ audience: 1, audienceKey: 1, publishedAt: -1 }`
-   * for the viewer feed and by `{ state: 1, publishedAt: -1 }` for the
-   * administrator list. Sorting is applied before `$facet` so the same sort order
-   * decides both the page and the total.
-   */
   async function runList(
     filter: Record<string, unknown>,
     query: ListAnnouncementsQuery,
@@ -389,7 +338,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     if (query.sortBy === "priority") sortKey["__priorityRank"] = -1;
     if (query.sortBy === "createdAt") sortKey["createdAt"] = query.sortDir === "asc" ? 1 : -1;
     if (query.sortBy === "publishedAt") sortKey["publishedAt"] = query.sortDir === "asc" ? 1 : -1;
-    // A stable tiebreaker, always last, so pagination cannot repeat a row.
     sortKey["_id"] = -1;
 
     const [facets] = await AnnouncementModel.aggregate<{
@@ -443,7 +391,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     return dto;
   }
 
-  // ————————————————————————————— writes —————————————————————————————
 
   async function create(
     input: CreateAnnouncementRequest,
@@ -642,7 +589,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     return loadOne(updated, principal.userId);
   }
 
-  // ————————————————————————————— reads —————————————————————————————
 
   async function listForViewer(
     principal: AuthenticatedPrincipal,
@@ -681,8 +627,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
       .filter((value): value is Types.ObjectId => value !== null);
     if (!userObjectId || ids.length === 0) return { updated: 0 };
 
-    // Index: the unique `{ announcementId, userId }` key makes this an upsert per
-    // row that is a no-op when the marker already exists, so marking twice is safe.
     const result = await AnnouncementReadModel.bulkWrite(
       ids.map((announcementId) => ({
         updateOne: {
@@ -703,8 +647,6 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
     const bounded = Math.min(20, Math.max(1, limit));
     const result = await deps.cache.getOrLoad(
       {
-        // The group version covers announcement writes; the domain is per viewer so
-        // one reader's list does not evict another's.
         group: CACHE_GROUPS.announcements,
         domain: recentDomain(principal.userId),
         parts: [bounded],
@@ -741,15 +683,12 @@ export function createAnnouncementsService(deps: Deps): AnnouncementsService {
   };
 }
 
-/** Re-exported so route modules can build the pagination block consistently. */
 export { buildPaginationMeta };
 
-/** Thrown when a caller asks for a scope type the service does not know about. */
 export function unsupportedScope(scopeType: string): Error {
   return academicRuleViolation(`Unsupported announcement scope ${scopeType}`);
 }
 
-/** True when the identifier belongs to this module's audience-token grammar. */
 export function isAnnouncementAudienceToken(value: string): boolean {
   return ["institution", "student", "faculty", "administrator"].some(
     (token) => value === token || value.startsWith(`${token}:`),

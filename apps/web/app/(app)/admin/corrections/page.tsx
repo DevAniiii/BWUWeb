@@ -4,17 +4,6 @@ import { EmptyState, Skeleton } from "@ams/ui";
 import { PageHeader } from "@/components/shell/page-header";
 import { QueryErrorState } from "@/components/states/query-error";
 
-/**
- * Correction requests.
- *
- * The page is present and explains its state rather than pretending to work: the API
- * endpoint for listing corrections exists and is permission-gated, but the client-side
- * query hook for it is not part of this build, so nothing is fetched. Rendering a
- * plausible-looking empty table would misrepresent the system, so the page states the
- * situation and points at where the capability lives.
- *
- * Recorded in `docs/KNOWN-LIMITATIONS.md`.
- */
 export default function AdminCorrectionsPage() {
   return (
     <div className="space-y-5">

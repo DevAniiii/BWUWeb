@@ -5,15 +5,6 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Select } from "./select.js";
 import { cn } from "./lib/cn.js";
 
-/**
- * Pagination for a server-paginated collection.
- *
- * The component is told the page, the size and the total; it never derives the
- * collection locally. The summary sentence ("Showing 26–50 of 214") is the
- * accessible label for the whole control group as well as being visible text:
- * "page 2 of 9" alone does not tell a screen-reader user how much they are
- * looking at, and the range is the number people actually quote to each other.
- */
 export interface PaginationProps {
   readonly page: number;
   readonly pageSize: number;
@@ -22,7 +13,6 @@ export interface PaginationProps {
   readonly onPageChange: (page: number) => void;
   readonly onPageSizeChange?: (pageSize: number) => void;
   readonly pageSizeOptions?: readonly number[];
-  /** Plural noun for the summary, e.g. "sessions". */
   readonly itemLabel?: string;
   readonly disabled?: boolean;
   readonly className?: string;

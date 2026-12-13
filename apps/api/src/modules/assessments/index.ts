@@ -1,11 +1,3 @@
-/**
- * Internal assessment module (CT-1, CT-2 and assignments).
- *
- * The public surface is intentionally small: the router factory for `container.ts`,
- * the service factory (and its interface) for the dashboard/report/notification
- * modules, and the three models so index migration scripts and integration tests can
- * address the collections directly.
- */
 
 export { createAssessmentsRouter } from "./assessments.routes.js";
 

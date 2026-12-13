@@ -25,34 +25,7 @@ import {
   type UsersService,
 } from "../users/users.service.js";
 
-/**
- * Authentication.
- *
- * Server-side sessions addressed by an opaque HTTP-only cookie, plus a
- * double-submit CSRF token for mutations. The reasoning for sessions over JWTs,
- * and the rejected alternatives, are in docs/architecture/authentication.md.
- *
- * Three behaviours in this file are security-relevant enough to state explicitly:
- *
- *  1. **Sign-in cannot be used to enumerate accounts.** An unknown identifier still
- *     costs one Argon2 verification against a fixed dummy digest, and both the
- *     unknown-account and wrong-password paths raise the same error with the same
- *     message. Response time and response body therefore do not reveal whether an
- *     address exists.
- *
- *  2. **Lockout is progressive and self-clearing.** Failed attempts increment a
- *     counter; reaching the configured threshold sets `lockedUntil` and the status
- *     to `locked`. A successful sign-in after the window clears both. The counter is
- *     incremented with `$inc` so concurrent attempts cannot lose an increment.
- *
- *  3. **Credential changes revoke everything and re-issue.** A password change bumps
- *     `tokenVersion` (invalidating every session issued under the old version),
- *     destroys the account's stored sessions, and then issues a *new* session for
- *     the caller — so the person who changed the password stays signed in on this
- *     device and is signed out everywhere else.
- */
 
-/** A fixed, non-secret plaintext used only to equalise sign-in timing. */
 const TIMING_EQUALISATION_PLAINTEXT = "ams-timing-equalisation-placeholder";
 
 const GENERIC_RESET_MESSAGE =
@@ -61,7 +34,6 @@ const GENERIC_RESET_MESSAGE =
 export interface AuthServiceOptions {
   readonly passwordHasher: PasswordHasher;
   readonly settings: SettingsService;
-  /** Reuse the composition root's users service when one exists. */
   readonly users?: UsersService;
 }
 
@@ -80,20 +52,12 @@ export interface LoginInput {
 export interface AuthenticatedSession {
   readonly session: SessionRecord;
   readonly principal: PrincipalSnapshot;
-  /** The value the client echoes in `x-csrf-token`; bound to this session. */
   readonly csrfToken: string;
 }
 
 export interface PasswordResetAccepted {
   readonly accepted: true;
   readonly message: string;
-  /**
-   * The raw reset token, for the notification layer to deliver.
-   *
-   * It is returned to the caller because this deployment has no mail transport
-   * injected into `ModuleDeps`; the HTTP handler must never include it in a response
-   * body (see `auth.routes.ts`). Only its SHA-256 digest is persisted.
-   */
   readonly deliveryToken: string | null;
 }
 
@@ -127,18 +91,9 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
       { passwordHasher: hasher },
     );
 
-  /**
-   * The dummy digest used for timing equalisation.
-   *
-   * It is hashed once, lazily, at service construction rather than per request, so
-   * an unknown-identifier attempt performs exactly one verification — the same work
-   * a known identifier performs. A malformed placeholder would fail fast and defeat
-   * the whole mechanism, so it is produced by the same hasher that verifies it.
-   */
   const dummyDigest: Promise<string> = hasher.hash(TIMING_EQUALISATION_PLAINTEXT);
 
   function invalidCredentials(): AppError {
-    // Deliberately identical for "no such account" and "wrong password".
     return new AppError(
       "INVALID_CREDENTIALS",
       "The email address or password you entered is not correct",
@@ -161,16 +116,11 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
     const lookup = await users.findByIdentifier(input.identifier);
 
     if (!lookup) {
-      // One verification against a digest nobody can authenticate with, so the
-      // unknown-account path costs the same as the wrong-password path.
       await hasher.verify(await dummyDigest, input.password);
       await deps.audit.recordStandalone({
         action: "auth.login_failed",
         resourceType: "User",
         resourceId: null,
-        // The attempted identifier is deliberately NOT recorded: a mistyped email
-        // field frequently contains the account's password, and an audit log is not
-        // the place to discover that.
         actor: null,
         reason: "Unknown identifier",
         ipAddress: context.ip,
@@ -214,8 +164,6 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
     if (user.passwordHash) {
       verified = await hasher.verify(user.passwordHash, input.password);
     } else {
-      // An account with no password hash can never authenticate, but it must still
-      // cost a verification so it is indistinguishable from a wrong password.
       await hasher.verify(await dummyDigest, input.password);
     }
 
@@ -235,7 +183,6 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
       throw invalidCredentials();
     }
 
-    // — success —
     const now = new Date();
     const unlocking = user.status === "locked";
     const rehashed = user.passwordHash ? hasher.needsRehash(user.passwordHash) : false;
@@ -246,12 +193,10 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
       lastLoginIp: context.ip,
     };
     if (unlocking) {
-      // The lockout window elapsed: the account returns to active on first success.
       updates["status"] = "active";
       updates["statusReason"] = null;
     }
     if (rehashed) {
-      // Transparent upgrade: the parameters were raised since this digest was made.
       updates["passwordHash"] = await hasher.hash(input.password);
     }
     await AccountsModel.updateOne({ _id: user._id }, { $set: updates });
@@ -286,9 +231,6 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
       requestId: context.requestId ?? null,
     });
 
-    // The document is updated in memory to match the write above, so the client's
-    // first payload does not show pre-sign-in counters. `set` is the document API —
-    // assigning onto a hydrated document directly would bypass Mongoose's casting.
     user.set({
       failedLoginAttempts: 0,
       lockedUntil: null,
@@ -304,12 +246,6 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
     };
   }
 
-  /**
-   * Counts a failed attempt and applies the lockout threshold.
-   *
-   * `$inc` rather than a read-modify-write: two concurrent guesses must both count,
-   * and a lost increment is a free attempt for an attacker.
-   */
   async function recordFailedAttempt(
     userId: Types.ObjectId,
     security: { maxFailedLoginAttempts: number; lockoutMinutes: number },
@@ -334,9 +270,6 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
   }
 
   async function logout(sessionId: string, context?: RequestContext): Promise<void> {
-    // A read first so the audit entry can name the account. If Redis is unavailable
-    // this throws 503 and the caller keeps its cookie: pretending to sign out while
-    // the session is still live would be worse than an honest error.
     const record = await deps.sessions.get(sessionId);
     if (!record) return;
     await deps.sessions.destroy(sessionId);
@@ -363,14 +296,6 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
     return revoked;
   }
 
-  /**
-   * Password change with session rotation.
-   *
-   * The current password is required even though the caller is authenticated: it is
-   * what turns a stolen session into a session that still cannot lock the real owner
-   * out. Every other session is destroyed, and a fresh session is issued so this
-   * device stays signed in under the new token version.
-   */
   async function changePassword(
     userId: string,
     currentPassword: string,
@@ -410,8 +335,6 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
     if (!updated) throw referentialIntegrity("The account disappeared during the password change");
 
     await deps.sessions.destroyAllForUser(userId);
-    // Belt and braces: the account's session index can be stale after a Redis
-    // restart, and the caller's own session must never survive a password change.
     await deps.sessions.destroy(sessionId);
 
     const security = (await settings.get()).security;
@@ -450,13 +373,6 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
     };
   }
 
-  /**
-   * Reset request.
-   *
-   * Always the same response, whether or not the address exists, whether or not the
-   * write succeeded silently, and regardless of account status. The only observable
-   * difference is that a token row is written for a real account.
-   */
   async function requestPasswordReset(
     email: string,
     context?: RequestContext,
@@ -469,8 +385,6 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
     const token = generateOpaqueToken(32);
     const now = new Date();
 
-    // Issuing a new link invalidates every outstanding one for this account, so the
-    // number of live reset credentials is bounded by one.
     await PasswordResetTokenModel.updateMany(
       { userId: user._id, usedAt: null },
       { $set: { usedAt: now } },
@@ -497,14 +411,6 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
     return { accepted: true, message: GENERIC_RESET_MESSAGE, deliveryToken: token };
   }
 
-  /**
-   * Redemption.
-   *
-   * The claim is a `findOneAndUpdate` filtered on `usedAt: null` and an unexpired
-   * `expiresAt`: MongoDB makes the read and the mark atomic, so two concurrent
-   * redemptions of one link cannot both succeed. A read-then-write would leave that
-   * race open, and a reset token that can be spent twice is a permanent backdoor.
-   */
   async function completePasswordReset(
     token: string,
     newPassword: string,
@@ -527,14 +433,9 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
     const passwordHash = await hasher.hash(newPassword);
     const user = await AccountsModel.findById(record.userId);
     if (!user) {
-      // The token was valid but the account is gone; treat it as an invalid link
-      // rather than leaking that the account once existed.
       throw notFound("Password reset link");
     }
 
-    // A successful reset proves control of the recovery address and sets a new
-    // credential, so a brute-force lock or an unused invitation is cleared. A
-    // suspension is an administrative decision and is deliberately preserved.
     const nextStatus = user.status === "suspended" ? "suspended" : "active";
     await AccountsModel.updateOne(
       { _id: user._id },
@@ -568,14 +469,6 @@ export function createAuthService(deps: Deps, opts: AuthServiceOptions): AuthSer
     return { userId: String(user._id) };
   }
 
-  /**
-   * Reads a session back as a principal.
-   *
-   * Two checks make revocation immediate: the session's `tokenVersion` must match
-   * the account's, and the account must still be `active`. A mismatch destroys the
-   * session rather than merely rejecting the request, so a stale cookie cannot be
-   * retried indefinitely.
-   */
   async function getSession(
     sessionId: string,
   ): Promise<{ session: SessionRecord; principal: PrincipalSnapshot }> {

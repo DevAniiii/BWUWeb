@@ -22,14 +22,6 @@ import {
 import { principalOf, type Deps } from "../module-deps.js";
 import { createCorrectionsService } from "./corrections.service.js";
 
-/**
- * Correction routes.
- *
- * Raising a request needs `correction:request`; deciding one needs
- * `correction:review`. Holding `correction:request` is not enough to review your
- * own request — the service would still record the decision against the reviewer,
- * but the separation is enforced at the route so it cannot be reached at all.
- */
 
 const handle =
   (fn: (req: Request, res: Response) => Promise<void>): RequestHandler =>

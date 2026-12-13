@@ -6,21 +6,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef, type ReactN
 import { Button } from "./button.js";
 import { cn } from "./lib/cn.js";
 
-/**
- * AlertDialog — the confirmation step before an irreversible action.
- *
- * The brief requires a confirmation before anything that cannot be undone, and
- * this is the only sanctioned way to render one. Radix's alert dialog differs
- * from an ordinary dialog in ways that matter here: it is announced with
- * `role="alertdialog"`, focus starts on the cancel action rather than on the
- * destructive one, and clicking outside does not dismiss it — so a stray click
- * cannot be read as consent.
- *
- * `onConfirm` may be asynchronous. `AlertDialog.Action` is given an `onClick`
- * that calls `preventDefault()` first, which stops Radix closing the panel before
- * the request has been confirmed by the server. The dialog stays open with the
- * confirm button in its loading state until the caller changes `open`.
- */
 
 export interface ConfirmDialogProps {
   readonly open: boolean;
@@ -31,7 +16,6 @@ export interface ConfirmDialogProps {
   readonly cancelLabel?: string;
   readonly onConfirm: () => void;
   readonly loading?: boolean;
-  /** `danger` is the default: the component exists for destructive confirmation. */
   readonly tone?: "danger" | "primary";
   readonly extra?: ReactNode;
 }
@@ -83,7 +67,6 @@ export function ConfirmDialog({
                 size="md"
                 loading={loading}
                 onClick={(event) => {
-                  // Keeps the panel mounted while the mutation is in flight.
                   event.preventDefault();
                   onConfirm();
                 }}

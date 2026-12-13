@@ -10,46 +10,17 @@ import {
   type TimestampFields,
 } from "../../infra/db/schema-conventions.js";
 
-/**
- * The weekly timetable.
- *
- * ## A timetable entry is a rule, not a class
- *
- * One entry means "CSE301 is taught to BTCS 23-A by this faculty member, on Tuesdays at
- * 11:30–12:30, while the term is running". It is not a record of a class that happened.
- * That distinction is the reason `class_occurrences` exists separately: an occurrence is
- * one concrete instance on one date, and it is what attendance and reminders reference.
- *
- * Keeping them apart is what makes the historical record safe. If attendance pointed at a
- * timetable entry, moving the class to Wednesday next week would silently rewrite which day
- * the students were marked present for last week. Instead each occurrence is generated once
- * and then owns its own date, and an edit to the rule only affects occurrences that have
- * not yet happened.
- *
- * ## Why `period` and the times are both stored
- *
- * The period ("P4") is what students and faculty say out loud and what the notice boards
- * show. The clock times are what the monitoring service compares against `now`. Storing
- * only the period would require a second lookup to know when P4 ends; storing only the
- * times would lose the human label. Both are kept, with the period as the uniqueness
- * tiebreaker so two legitimate periods on one day can coexist.
- */
 export interface TimetableEntryFields extends ActorFields, TimestampFields, ArchiveFields {
   courseOfferingId: Types.ObjectId;
-  /** Denormalised so section and faculty views filter without a join. */
   courseId: Types.ObjectId;
   sectionId: Types.ObjectId;
   programmeId: Types.ObjectId;
   termId: Types.ObjectId;
   facultyUserId: Types.ObjectId;
-  /** 0 = Sunday … 6 = Saturday, matching `Date.getDay()`. */
   dayOfWeek: number;
-  /** "HH:mm" in the institution timezone. */
   startTime: string;
   endTime: string;
-  /** "P1"…"P8": the human label and the duplicate-session tiebreaker. */
   period: string;
-  /** The term-relative window in which the rule applies, as "YYYY-MM-DD". */
   effectiveFrom: Date;
   effectiveTo: Date;
   room: string | null;
@@ -76,17 +47,6 @@ const timetableEntrySchema = new Schema<TimetableEntryFields>(
   { ...baseSchemaOptions, collection: COLLECTIONS.timetableEntries },
 );
 
-/**
- * Two rules that would produce the same class at the same moment must not both exist.
- *
- * The unique index is on the *slot* — section, day, period and the term — because that is
- * what makes a class physically impossible to run twice. It is not on the offering, so a
- * subject taught twice on one day in different periods is perfectly legal, which is the
- * "multiple legitimate classes for the same subject on the same day" requirement.
- *
- * Faculty and room conflicts are checked in the service rather than by an index, because a
- * conflict depends on *overlapping* time ranges and an index can only express equality.
- */
 timetableEntrySchema.index(
   { sectionId: 1, termId: 1, dayOfWeek: 1, period: 1 },
   { unique: true, name: "uniq_section_slot", partialFilterExpression: { status: "active" } },
@@ -102,30 +62,12 @@ export const TimetableEntryModel = model<TimetableEntryFields>(
   timetableEntrySchema,
 );
 
-/**
- * Non-working days.
- *
- * ## Why this is a collection and not a list in settings
- *
- * A holiday has an identity, a name, a scope and an author. Storing them as an array inside
- * a singleton settings document would make "who cancelled 15 August and why" unanswerable,
- * and would force a whole-document rewrite to add one date. A collection gives each day its
- * own record and its own audit trail.
- *
- * ## Scope
- *
- * A holiday may apply to the whole institution or to one department or programme — a
- * departmental foundation-day holiday should not excuse another department's classes. The
- * scope is a pair of fields rather than a polymorphic reference so the monitoring query can
- * index it.
- */
 export interface CalendarEntryFields extends ActorFields, TimestampFields {
   date: Date;
   name: string;
   kind: "holiday" | "non_working" | "exam" | "event";
   scope: "institution" | "department" | "programme";
   scopeRefId: Types.ObjectId | null;
-  /** Teaching is suspended for the whole day when true. */
   suspendsClasses: boolean;
   academicTermId: Types.ObjectId | null;
   note: string | null;
@@ -158,10 +100,6 @@ const calendarEntrySchema = new Schema<CalendarEntryFields>(
 
 calendarEntrySchema.index({ date: 1, scope: 1 }, { name: "date_scope" });
 calendarEntrySchema.index({ date: 1, suspendsClasses: 1 }, { name: "date_suspends" });
-/**
- * One record per calendar day per scope: re-adding a holiday should update the reason
- * rather than create a second, contradictory row.
- */
 calendarEntrySchema.index(
   { date: 1, scope: 1, scopeRefId: 1 },
   { unique: true, name: "uniq_calendar_day" },

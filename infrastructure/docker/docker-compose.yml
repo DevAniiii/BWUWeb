@@ -1,61 +1,16 @@
-# ---------------------------------------------------------------------------
-# AMS — local development stack (self-contained).
-#
-#   docker compose -f infrastructure/docker/docker-compose.yml --env-file infrastructure/docker/.env up -d
-#   # or, with the repository's scripts:
-#   pnpm docker:up
-#
-# Services: mongo (single-node replica set rs0), mongo-init (one-shot bootstrap),
-# redis, api, worker, web, and nginx behind the optional "proxy" profile.
-#
-# WHAT THIS STACK IS FOR
-#   A developer gets a complete environment with one command, including the
-#   replica set needed for multi-document transactions and the Redis instance
-#   shared by sessions, the rate limiter and the durable job queue.
-#
-# CONFIGURATION
-#   Values are read from infrastructure/docker/.env (copy .env.example) and every
-#   one has a development default, so the stack starts before that file exists.
-#   Each service lists its environment explicitly instead of slurping the whole
-#   .env: the MongoDB root password and the admin connection string must not end
-#   up in the web container. To expose another API variable, add it to the
-#   x-ams-runtime-environment anchor below.
-#
-# DEV vs PROD
-#   This file publishes MongoDB (27017) and Redis (6379) on the host. That is
-#   deliberate: mongosh, MongoDB Compass and the host-side scripts in
-#   infrastructure/scripts need to reach them.
-#   docker-compose.prod.yml removes those publications, puts the data services on
-#   an internal-only network, reads secrets from files and exposes nginx as the
-#   single ingress. NEVER publish the data ports in production.
-# ---------------------------------------------------------------------------
 
 name: ${COMPOSE_PROJECT_NAME:-university-ams}
 
-# The complete configuration surface the API and the worker read
-# (apps/api/src/config/env.ts). Shared through a YAML anchor so the two
-# containers cannot drift apart.
-#
-# Deliberately absent: REDIS_HOST/REDIS_PORT/REDIS_USERNAME/REDIS_PASSWORD/
-# REDIS_TLS (REDIS_URL carries the connection details, and an empty REDIS_PORT
-# would fail validation) and COOKIE_DOMAIN (unset means a host-only cookie).
 x-ams-runtime-environment: &ams-runtime-environment
-  # --- runtime ------------------------------------------------------------
   NODE_ENV: ${NODE_ENV:-development}
   SERVICE_NAME: ${SERVICE_NAME:-ams-api}
   HOST: "0.0.0.0"
   PORT: "4000"
   API_BASE_PATH: ${API_BASE_PATH:-/api/v1}
-  # The browser reaches the API directly on :4000 in development, or through
-  # nginx on :8080 when the "proxy" profile is active.
   CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:8080}
-  # "loopback" is correct while the browser calls the API directly. Set
-  # TRUST_PROXY=1 in .env with the nginx profile so the API trusts exactly one
-  # proxy hop's X-Forwarded-For.
   TRUST_PROXY: ${TRUST_PROXY:-loopback}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   LOG_PRETTY: ${LOG_PRETTY:-true}
-  # --- database -----------------------------------------------------------
   MONGODB_URI: ${MONGODB_URI:-mongodb://ams:ams_local_password@mongo:27017/bwu_ams?authSource=admin&replicaSet=rs0&directConnection=true}
   MONGODB_DB_NAME: ${MONGODB_DB_NAME:-bwu_ams}
   MONGODB_MAX_POOL_SIZE: ${MONGODB_MAX_POOL_SIZE:-20}
@@ -64,15 +19,12 @@ x-ams-runtime-environment: &ams-runtime-environment
   MONGODB_CONNECT_TIMEOUT_MS: ${MONGODB_CONNECT_TIMEOUT_MS:-10000}
   MONGODB_SOCKET_TIMEOUT_MS: ${MONGODB_SOCKET_TIMEOUT_MS:-45000}
   MONGODB_TRANSACTIONS: ${MONGODB_TRANSACTIONS:-true}
-  # --- redis --------------------------------------------------------------
   REDIS_URL: ${REDIS_URL:-redis://:redis_local_password@redis:6379}
-  # Development may run degraded without Redis; production sets REDIS_REQUIRED=true.
   REDIS_REQUIRED: ${REDIS_REQUIRED:-false}
   REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-ams}
   REDIS_CONNECT_TIMEOUT_MS: ${REDIS_CONNECT_TIMEOUT_MS:-8000}
   REDIS_COMMAND_TIMEOUT_MS: ${REDIS_COMMAND_TIMEOUT_MS:-3000}
   REDIS_MAX_RECONNECT_ATTEMPTS: ${REDIS_MAX_RECONNECT_ATTEMPTS:-10}
-  # --- security -----------------------------------------------------------
   SESSION_SECRET: ${SESSION_SECRET:-development-only-session-secret-change-me}
   SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-ams_sid}
   CSRF_COOKIE_NAME: ${CSRF_COOKIE_NAME:-ams_csrf}
@@ -80,16 +32,13 @@ x-ams-runtime-environment: &ams-runtime-environment
   ARGON2_MEMORY_KIB: ${ARGON2_MEMORY_KIB:-19456}
   ARGON2_TIME_COST: ${ARGON2_TIME_COST:-2}
   ARGON2_PARALLELISM: ${ARGON2_PARALLELISM:-1}
-  # --- rate limiting ------------------------------------------------------
   RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
   RATE_LIMIT_ANONYMOUS_PER_MINUTE: ${RATE_LIMIT_ANONYMOUS_PER_MINUTE:-120}
   RATE_LIMIT_AUTHENTICATED_PER_MINUTE: ${RATE_LIMIT_AUTHENTICATED_PER_MINUTE:-600}
   RATE_LIMIT_LOGIN_ATTEMPTS: ${RATE_LIMIT_LOGIN_ATTEMPTS:-10}
-  # --- request limits -----------------------------------------------------
   REQUEST_BODY_LIMIT_BYTES: ${REQUEST_BODY_LIMIT_BYTES:-1048576}
   IMPORT_UPLOAD_LIMIT_BYTES: ${IMPORT_UPLOAD_LIMIT_BYTES:-8388608}
   REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-30000}
-  # --- caching ------------------------------------------------------------
   CACHE_ENABLED: ${CACHE_ENABLED:-true}
   CACHE_DASHBOARD_STUDENT_TTL_SECONDS: ${CACHE_DASHBOARD_STUDENT_TTL_SECONDS:-180}
   CACHE_DASHBOARD_FACULTY_TTL_SECONDS: ${CACHE_DASHBOARD_FACULTY_TTL_SECONDS:-120}
@@ -97,32 +46,16 @@ x-ams-runtime-environment: &ams-runtime-environment
   CACHE_ACADEMIC_METADATA_TTL_SECONDS: ${CACHE_ACADEMIC_METADATA_TTL_SECONDS:-1200}
   CACHE_NOTIFICATION_COUNT_TTL_SECONDS: ${CACHE_NOTIFICATION_COUNT_TTL_SECONDS:-60}
   CACHE_TTL_JITTER_RATIO: ${CACHE_TTL_JITTER_RATIO:-0.1}
-  # --- background jobs ----------------------------------------------------
   JOBS_ENABLED: ${JOBS_ENABLED:-true}
   JOBS_POLL_INTERVAL_MS: ${JOBS_POLL_INTERVAL_MS:-2000}
   JOBS_CONCURRENCY: ${JOBS_CONCURRENCY:-4}
   JOBS_LEASE_MS: ${JOBS_LEASE_MS:-300000}
   JOBS_MAX_ATTEMPTS: ${JOBS_MAX_ATTEMPTS:-5}
   IMPORT_INLINE_ROW_LIMIT: ${IMPORT_INLINE_ROW_LIMIT:-500}
-  # --- observability and scripts ------------------------------------------
   OPENAPI_ENABLED: ${OPENAPI_ENABLED:-true}
-  # Seed and reset scripts refuse to run against production; locally they are
-  # allowed so `pnpm seed` / `pnpm seed:reset` work.
   ALLOW_DESTRUCTIVE_SCRIPTS: ${ALLOW_DESTRUCTIVE_SCRIPTS:-true}
 
 services:
-  # -------------------------------------------------------------------------
-  # MongoDB — single-node replica set "rs0".
-  #
-  # A replica set (not a standalone mongod) is required for multi-document
-  # transactions, which the application uses for attendance and assessment
-  # writes. With access control enabled, MongoDB also requires an internal
-  # keyFile for replica set members to authenticate to each other, so the
-  # keyFile is generated into a named volume on first start and the official
-  # entrypoint is then handed control. That entrypoint creates the root user on
-  # a temporary standalone instance (it strips --auth/--keyFile/--replSet while
-  # it does so) and finally starts the real mongod with our arguments.
-  # -------------------------------------------------------------------------
   mongo:
     image: mongo:${MONGO_IMAGE_TAG:-8.0}
     restart: unless-stopped
@@ -133,10 +66,6 @@ services:
         set -euo pipefail
         keyfile=/etc/mongo/keyfile.key
         if [ ! -s "$$keyfile" ]; then
-          # base64 must be a single unwrapped line: GNU base64 wraps at 76
-          # characters, and mongod rejects a keyfile containing newlines with
-          # "Unable to acquire security key[s]". 512 random bytes encode to 684
-          # characters, inside MongoDB's 6-1024 character limit.
           head -c 512 /dev/urandom | base64 | tr -d '\n' > "$$keyfile"
         fi
         chmod 400 "$$keyfile"
@@ -157,23 +86,14 @@ services:
       - mongo-data:/data/db
       - mongo-keyfile:/etc/mongo
     ports:
-      # DEVELOPMENT ONLY — see the header. Production: docker-compose.prod.yml
-      # resets this list so the port is never published.
       - "${MONGO_PORT:-27017}:27017"
     healthcheck:
-      # Credential-free on purpose: `hello` is answered before authentication,
-      # and isWritablePrimary is exactly what the replica set bootstrap and the
-      # clients need. The application user is created by mongo-init.
       test: ["CMD-SHELL", "mongosh --quiet --eval \"quit(db.hello().isWritablePrimary ? 0 : 1)\""]
       interval: 10s
       timeout: 10s
       retries: 12
       start_period: 30s
 
-  # -------------------------------------------------------------------------
-  # One-shot bootstrap: rs.initiate(), wait for PRIMARY, create the application
-  # user. Idempotent, so it is safe on every `up`.
-  # -------------------------------------------------------------------------
   mongo-init:
     image: mongo:${MONGO_IMAGE_TAG:-8.0}
     restart: "no"
@@ -181,9 +101,6 @@ services:
       mongo:
         condition: service_healthy
     environment:
-      # The application user, its password and the database are derived from
-      # MONGODB_URI, so the credentials created here always match the ones the
-      # API connects with.
       MONGODB_URI: ${MONGODB_URI:-mongodb://ams:ams_local_password@mongo:27017/bwu_ams?authSource=admin&replicaSet=rs0&directConnection=true}
       MONGODB_ADMIN_URI: ${MONGODB_ADMIN_URI:-}
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-root}
@@ -197,13 +114,6 @@ services:
       - ../scripts/init-mongo-replica.sh:/usr/local/bin/init-mongo-replica.sh:ro
     entrypoint: ["/bin/bash", "/usr/local/bin/init-mongo-replica.sh"]
 
-  # -------------------------------------------------------------------------
-  # Redis — sessions, rate limiting, cache and the durable job queue.
-  #
-  # maxmemory-policy is noeviction here, unlike the managed instance which is
-  # volatile-lru and immutable. See infrastructure/docker/redis/redis.conf for
-  # why, and what it means for capacity testing.
-  # -------------------------------------------------------------------------
   redis:
     image: redis:${REDIS_IMAGE_TAG:-8}
     restart: unless-stopped
@@ -217,7 +127,6 @@ services:
       - redis-data:/data
       - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
     ports:
-      # DEVELOPMENT ONLY — see the header.
       - "${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
@@ -226,9 +135,6 @@ services:
       retries: 10
       start_period: 10s
 
-  # -------------------------------------------------------------------------
-  # API — Express 5.
-  # -------------------------------------------------------------------------
   api:
     build:
       context: ../..
@@ -245,14 +151,9 @@ services:
     environment:
       <<: *ams-runtime-environment
       INSTANCE_ID: ${INSTANCE_ID:-ams-api-local}
-      # A dedicated worker consumes the queue in this stack; processing jobs
-      # inline as well would duplicate the work.
       JOBS_INLINE: ${JOBS_INLINE:-false}
     ports:
       - "${API_PORT:-4000}:4000"
-    # The image entrypoint resolves *_FILE secrets; wait-for then blocks until
-    # the dependencies accept connections (belt and braces with depends_on) and
-    # execs the server so it receives SIGTERM directly.
     command: ["/usr/local/bin/wait-for", "mongo:27017", "redis:6379", "--", "node", "dist/main.js"]
     healthcheck:
       test: ["CMD", "node", "-e", "const p=process.env.PORT||4000;fetch('http://127.0.0.1:'+p+'/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
@@ -261,9 +162,6 @@ services:
       retries: 5
       start_period: 30s
 
-  # -------------------------------------------------------------------------
-  # Worker — background jobs (imports, reports, bulk notifications).
-  # -------------------------------------------------------------------------
   worker:
     build:
       context: ../..
@@ -284,12 +182,6 @@ services:
       JOBS_INLINE: "false"
     command: ["/usr/local/bin/wait-for", "mongo:27017", "redis:6379", "--", "node", "dist/main.js"]
 
-  # -------------------------------------------------------------------------
-  # Web — Next.js 16 (standalone server).
-  #
-  # API_ORIGIN is the server-side origin used by Next rewrites and SSR, so it
-  # must resolve inside the Compose network.
-  # -------------------------------------------------------------------------
   web:
     build:
       context: ../..
@@ -309,11 +201,6 @@ services:
     ports:
       - "${WEB_PORT:-3000}:3000"
 
-  # -------------------------------------------------------------------------
-  # nginx — same-origin ingress. Optional: enable with
-  #   docker compose -f infrastructure/docker/docker-compose.yml --profile proxy up -d
-  # ...and set TRUST_PROXY=1 in .env so the API trusts exactly one proxy hop.
-  # -------------------------------------------------------------------------
   nginx:
     image: nginx:${NGINX_IMAGE_TAG:-1.27-alpine}
     profiles: ["proxy"]
@@ -335,9 +222,6 @@ services:
       retries: 3
       start_period: 10s
 
-# Named volumes. Docker manages the on-disk location; inspect it with
-#   docker volume inspect university-ams_mongo-data
-# (the project prefix comes from COMPOSE_PROJECT_NAME).
 volumes:
   mongo-data:
   mongo-keyfile:

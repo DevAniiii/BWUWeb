@@ -1,9 +1,3 @@
-/**
- * Background jobs.
- *
- * Job state is authoritative in MongoDB; the transport is only a wake-up signal. See
- * `docs/adr/0007-background-job-execution.md` and the header of `job.model.ts`.
- */
 
 export { createJobsRouter } from "./jobs.routes.js";
 export {

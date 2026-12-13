@@ -11,17 +11,6 @@ import { QueryErrorState } from "@/components/states/query-error";
 import { useMarkNotificationsRead, useNotifications, useUnreadCount } from "@/lib/query/hooks";
 import { formatRelative } from "@/lib/format";
 
-/**
- * Notifications.
- *
- * Durable records, polled rather than pushed. The brief allows ordinary fetching unless a
- * demonstrated requirement justifies Server-Sent Events or WebSockets; a student
- * checking their marks is not a real-time interaction, and a persistent connection per
- * user would be infrastructure added for its own sake.
- *
- * An unread notification is marked by a leading dot *and* a heavier title, so the state is
- * not carried by colour alone.
- */
 export default function NotificationsPage() {
   const [page, setPage] = useState(1);
   const [unreadOnly, setUnreadOnly] = useState(false);

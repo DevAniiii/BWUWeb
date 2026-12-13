@@ -8,17 +8,6 @@ import { isActiveRoute } from "@/lib/navigation";
 import { NavIcon } from "./nav-icon";
 import { cn } from "@ams/ui";
 
-/**
- * A sidebar navigation link.
- *
- * The active state is a two-pixel accent bar on the leading edge plus a slightly raised
- * background — a marker, not a filled pill. `aria-current="page"` carries the same
- * information for assistive technology, so the state is never conveyed by colour alone.
- *
- * Icons are muted and only take the accent colour when active. A rail of multi-coloured
- * icons is the visual signature of a template, and it makes every destination look
- * equally urgent.
- */
 export function SidebarLinkClient({
   href,
   label,

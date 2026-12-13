@@ -28,28 +28,6 @@ import {
 
 void _SPECS;
 
-/**
- * CSV import.
- *
- * ## Two phases, and why the preview must be durable
- *
- * `preview` parses the file, normalises headers, validates every row and resolves
- * foreign keys by code — **without writing any academic data**. `commit` then applies
- * the rows that passed.
- *
- * `commit` re-validates rather than trusting the staged rows blindly, because time
- * passes between the two requests. Another administrator may have created the same
- * enrolment number in the meantime; a unique index would then reject the insert and
- * abort the batch halfway. Re-checking duplicates inside the commit transaction turns
- * that into a reported skip instead of a partial import.
- *
- * ## Duplicate detection is batched, never per row
- *
- * Checking a row against MongoDB one at a time is O(rows) round trips — a 20 000-row
- * file becomes 20 000 queries. Every check here is one `$in` query per unique field,
- * plus one in-memory pass for duplicates *within* the file, which are a separate and
- * equally common failure (the same student listed twice).
- */
 
 export interface ImportsService {
   preview(
@@ -72,7 +50,6 @@ export interface ImportsService {
   expireStale(): Promise<number>;
 }
 
-/** Header normalisation: `Enrolment Number` and `enrolment_number` must both work. */
 export function normaliseHeader(raw: string): string {
   return raw
     .replace(/^\uFEFF/, "")
@@ -82,13 +59,6 @@ export function normaliseHeader(raw: string): string {
     .replace(/[^a-z0-9_]/g, "");
 }
 
-/**
- * Maps the human headers a registrar actually types onto the canonical column names.
- *
- * Without this, a perfectly valid file is rejected because it says "Roll No" instead of
- * "enrollmentNumber". The alias list is explicit rather than fuzzy-matched: guessing at
- * a column mapping is how the wrong data ends up in the wrong field.
- */
 const HEADER_ALIASES: Record<string, string> = {
   name: "fullName",
   student_name: "fullName",
@@ -142,7 +112,6 @@ export function createImportsService(deps: Deps): ImportsService {
       column,
       code,
       message,
-      // Truncated so a pathological cell cannot bloat the document.
       value: value === undefined || value === null ? null : value.slice(0, 200),
     };
   }
@@ -152,10 +121,6 @@ export function createImportsService(deps: Deps): ImportsService {
     file: { buffer: Buffer; originalName: string; size: number },
     actorUserId: string,
   ): Promise<ImportPreview> {
-    /**
-     * Size is checked before parsing. A CSV parser pointed at an oversized buffer is a
-     * denial-of-service vector, and the check has to happen before the work, not after.
-     */
     if (file.size > MAX_IMPORT_FILE_BYTES) {
       throw new AppError(
         "PAYLOAD_TOO_LARGE",
@@ -174,7 +139,6 @@ export function createImportsService(deps: Deps): ImportsService {
         trim: true,
         relax_column_count: true,
         bom: true,
-        // Bounded so a malformed file cannot be parsed into unbounded memory.
         to: MAX_IMPORT_ROWS + 1,
       }) as Array<Record<string, string>>;
       records = parsed;
@@ -202,7 +166,6 @@ export function createImportsService(deps: Deps): ImportsService {
     let errorCount = 0;
     const record = (issue: ImportRowError): void => {
       errorCount += 1;
-      // Only a bounded sample is retained; `errorCount` carries the truth.
       if (errors.length < MAX_RETAINED_ERRORS) errors.push(issue);
     };
 
@@ -231,19 +194,12 @@ export function createImportsService(deps: Deps): ImportsService {
       return serialisePreview(created);
     }
 
-    /**
-     * Reference resolution, batched by reference type.
-     *
-     * One query per code type for the whole file, never one per row.
-     */
     const references = await resolveReferences(kind, records);
 
-    /** Duplicates *within* the file: the same identifier appearing twice. */
     const seen = new Map<string, number>();
     const uniqueKeyOf = identifierColumnFor(kind);
     const inFileDuplicates = new Set<number>();
 
-    /** Duplicates against MongoDB. */
     const existingIdentifiers = await findExistingIdentifiers(
       uniqueKeyOf,
       records
@@ -328,8 +284,6 @@ export function createImportsService(deps: Deps): ImportsService {
         }
       }
 
-      // Foreign keys must resolve; an unresolvable code is reported with the code the
-      // operator typed so it can be corrected without guessing.
       for (const [column, value] of Object.entries(normalised)) {
         if (value === null) continue;
         const resolved = references.get(column);
@@ -427,11 +381,6 @@ export function createImportsService(deps: Deps): ImportsService {
     return document.toObject();
   }
 
-  /**
-   * Resolves every reference column in the file with one query per column type.
-   *
-   * Returns a map of `column → (lowercased code → id | "ambiguous")`.
-   */
   async function resolveReferences(
     kind: ImportKind,
     records: Array<Record<string, string>>,
@@ -498,8 +447,6 @@ export function createImportsService(deps: Deps): ImportsService {
         },
       });
     }
-    // Section codes are only unique within a batch, so a bare code may legitimately
-    // match several sections — reported as `ambiguous_reference` rather than guessed at.
     if (kind === "students" || kind === "enrolments" || kind === "faculty_assignments") {
       lookups.push({
         column: "sectionCode",
@@ -529,7 +476,6 @@ export function createImportsService(deps: Deps): ImportsService {
     return resolved;
   }
 
-  /** One `$in` query per identifier field, never one per row. */
   async function findExistingIdentifiers(
     column: string,
     values: readonly string[],
@@ -596,13 +542,6 @@ export function createImportsService(deps: Deps): ImportsService {
       );
     }
 
-    /**
-     * Re-validate the staged rows against current data.
-     *
-     * Between preview and commit, another administrator may have created the same
-     * enrolment number. Relying on the unique index to catch that would abort the batch
-     * partway through; re-checking here turns it into a reported skip.
-     */
     const identifierColumn = identifierColumnFor(batch.kind);
     const identifiers = batch.stagedRows
       .map((row) => row[identifierColumn])
@@ -650,8 +589,6 @@ export function createImportsService(deps: Deps): ImportsService {
       batch.expiresAt = new Date(Date.now() + 7 * 86_400_000);
       await batch.save();
 
-      // The generated credentials are returned exactly once, here, and are stored only
-      // as a hash on the account. A later read cannot recover them.
       summary.generatedCredentials =
         created.generatedPasswords.length > 0 ? created.generatedPasswords : undefined;
 
@@ -687,14 +624,6 @@ export function createImportsService(deps: Deps): ImportsService {
     }
   }
 
-  /**
-   * Applies validated rows in bounded batches, each inside its own transaction.
-   *
-   * Batching matters for two reasons: a single transaction over 20 000 inserts would
-   * exceed the operation and time limits, and a failure in batch 7 must not roll back
-   * batches 1–6 and leave the operator unable to tell what happened. Each committed
-   * batch is real, and the summary reports exactly how many rows landed.
-   */
   async function applyRows(
     kind: ImportKind,
     rows: ReadonlyArray<Record<string, string | null>>,
@@ -780,8 +709,6 @@ export function createImportsService(deps: Deps): ImportsService {
                 }
                 batchCreated += 1;
               } else {
-                // Enrolment and assignment imports resolve an offering from the course,
-                // term and section codes supplied on the row.
                 batchCreated += await applyOfferingRow(deps, kind, row, actorUserId);
               }
             }
@@ -797,8 +724,6 @@ export function createImportsService(deps: Deps): ImportsService {
           "an import batch failed; continuing with the remaining rows",
         );
         if (!input.skipInvalidRows) {
-          // The operator asked for an all-or-nothing import, so stop at the first
-          // failing batch rather than applying the rest.
           throw referentialIntegrity(
             `Import stopped at row ${offset + 1} because a batch failed: ${
               error instanceof Error ? error.message : "unknown error"
@@ -907,20 +832,12 @@ export function createImportsService(deps: Deps): ImportsService {
   return { preview, commit, get, list, expireStale };
 }
 
-/** The column whose value must be unique for each import kind. */
 function identifierColumnFor(kind: ImportKind): string {
   if (kind === "faculty") return "employeeCode";
   if (kind === "faculty_assignments") return "employeeCode";
   return "enrollmentNumber";
 }
 
-/**
- * Resolves a course offering from the row's course, term and section codes and then
- * enrols the student or assigns the faculty member.
- *
- * Isolated from the transaction body above so that the row-shape handling does not
- * obscure the account-creation path, which is the one a reader most needs to follow.
- */
 async function applyOfferingRow(
   deps: Deps,
   kind: ImportKind,

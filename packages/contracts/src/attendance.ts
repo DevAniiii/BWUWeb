@@ -9,23 +9,6 @@ import { booleanQueryParamSchema, calendarDateSchema, clockTimeSchema, instantSc
 import { namedRefOptionalSchema, userRefSchema } from "./common/dto.js";
 import { attendancePolicySchema } from "./settings.js";
 
-/**
- * Attendance contracts.
- *
- * Two invariants shape this module:
- *
- *  1. **Cancelled classes are session-level, not student-level.** A cancelled
- *     class was not held, so it must not appear as an absence for anyone and must
- *     not enter any denominator. Modelling cancellation as a fifth attendance
- *     status would have made it possible for one student in a class to be
- *     "cancelled" and another "absent", which is meaningless.
- *
- *  2. **Draft rosters are invisible to students.** Faculty frequently save a
- *     roster while still checking it. A percentage shown to a student is derived
- *     only from submitted sessions; the draft state never leaks into a published
- *     figure. `draftSessionsAffectStudents` is typed as the literal `false` in the
- *     policy so this cannot be configured away.
- */
 
 export const sessionSlotSchema = z
   .string()
@@ -33,7 +16,6 @@ export const sessionSlotSchema = z
   .min(1, "Enter a period or slot label")
   .max(20, "Slot labels are at most 20 characters");
 
-// ————————————————————————————— Sessions —————————————————————————————
 
 export const attendanceCountsSchema = z.object({
   total: z.number().int().min(0),
@@ -41,7 +23,6 @@ export const attendanceCountsSchema = z.object({
   absent: z.number().int().min(0),
   late: z.number().int().min(0),
   excused: z.number().int().min(0),
-  /** Students on the roster with no record against this session. */
   unmarked: z.number().int().min(0),
 });
 export type AttendanceCounts = z.infer<typeof attendanceCountsSchema>;
@@ -59,9 +40,7 @@ export const attendanceSessionDtoSchema = z.object({
   slot: z.string(),
   startTime: z.string().nullable(),
   endTime: z.string().nullable(),
-  /** `held` contributes to attendance; `cancelled` never does. */
   status: sessionStatusSchema,
-  /** `draft` rosters are visible to faculty only. */
   submissionState: sessionSubmissionStateSchema,
   topic: z.string().nullable(),
   counts: attendanceCountsSchema,
@@ -70,12 +49,7 @@ export const attendanceSessionDtoSchema = z.object({
   cancelledAt: instantSchema.nullable(),
   cancelledBy: userRefSchema.nullable(),
   cancellationReason: z.string().nullable(),
-  /**
-   * True once the correction window has lapsed (or the session was locked by an
-   * administrator). Locked sessions require an approved correction request.
-   */
   isLocked: z.boolean(),
-  /** True when the caller may still edit it directly. */
   canEdit: z.boolean(),
   version: z.number().int().min(0),
   createdAt: instantSchema,
@@ -92,7 +66,6 @@ export const attendanceRecordDtoSchema = z.object({
     fullName: z.string(),
   }),
   status: attendanceStatusSchema,
-  /** Whether the mark was credited as attendance under the active policy. */
   countsAsAttended: z.boolean(),
   markedAt: instantSchema,
   markedBy: userRefSchema.nullable(),
@@ -103,10 +76,6 @@ export const attendanceRecordDtoSchema = z.object({
 });
 export type AttendanceRecordDto = z.infer<typeof attendanceRecordDtoSchema>;
 
-/**
- * One row of the attendance marking screen: the enrolled student plus whatever is
- * already recorded, so the grid renders in a single request.
- */
 export const sessionRosterEntrySchema = z.object({
   enrolmentId: objectIdSchema,
   studentUserId: objectIdSchema,
@@ -114,7 +83,6 @@ export const sessionRosterEntrySchema = z.object({
   fullName: z.string(),
   photoUrl: z.string().nullable(),
   rollNumber: z.string().nullable(),
-  /** Null when this student has no record yet for the session. */
   status: attendanceStatusSchema.nullable(),
   recordId: objectIdSchema.nullable(),
   version: z.number().int().min(0).nullable(),
@@ -138,14 +106,6 @@ export const createAttendanceSessionRequestSchema = z.object({
 });
 export type CreateAttendanceSessionRequest = z.infer<typeof createAttendanceSessionRequestSchema>;
 
-/**
- * Saving a roster. `mode: "draft"` persists marks without making them visible to
- * students; `mode: "submit"` locks the roster in and makes it authoritative.
- *
- * `expectedVersion` enables optimistic concurrency control: two instructors
- * editing the same session from two devices is a real scenario, and the second
- * save must fail loudly rather than silently overwrite the first.
- */
 export const saveAttendanceRequestSchema = z.object({
   mode: z.enum(["draft", "submit"]),
   records: z
@@ -157,9 +117,7 @@ export const saveAttendanceRequestSchema = z.object({
     )
     .min(1, "Mark at least one student")
     .max(2000),
-  /** When present, the save is rejected if the session has moved on. */
   expectedVersion: z.number().int().min(0).optional(),
-  /** Optional because a session can be created lazily by the first save. */
   session: createAttendanceSessionRequestSchema.optional(),
 });
 export type SaveAttendanceRequest = z.infer<typeof saveAttendanceRequestSchema>;
@@ -189,7 +147,6 @@ export const attendanceSessionHistoryEntrySchema = z.object({
   actor: userRefSchema.nullable(),
   at: instantSchema,
   reason: z.string().nullable(),
-  /** Only the fields that changed, so the UI can show a focused diff. */
   changes: z
     .array(
       z.object({
@@ -218,32 +175,14 @@ export const listAttendanceSessionsQuerySchema = listQuerySchema.extend({
 });
 export type ListAttendanceSessionsQuery = z.infer<typeof listAttendanceSessionsQuerySchema>;
 
-// ————————————————————————————— Summaries —————————————————————————————
 
-/**
- * Attendance standing for one course offering.
- *
- * `percentage` is null — never 0 — when no class has been conducted, so the UI can
- * say "no classes yet" instead of rendering a red 0%. `classesNeededToRecover` is
- * the institution-specific answer students actually want: how many consecutive
- * classes must be attended to reach the requirement. Computed by the domain
- * service so the API, the worker and any future client agree exactly.
- */
 export const attendanceStandingSchema = z.enum(["sufficient", "warning", "short", "no_data"]);
 export type AttendanceStanding = z.infer<typeof attendanceStandingSchema>;
 
 export const attendanceRecoverySchema = z.object({
-  /** Consecutive attended classes required to reach the requirement; 0 if already met. */
   classesNeededToRecover: z.number().int().min(0).nullable(),
-  /** False when the requirement is mathematically unreachable this term. */
   isRecoverable: z.boolean(),
-  /**
-   * Consecutive absences the student can absorb and still remain at or above the
-   * requirement. Null when the requirement is 0%, which is unbounded rather than
-   * a large number.
-   */
   classesCanStillMiss: z.number().int().min(0).nullable(),
-  /** Percentage points above (positive) or below (negative) the requirement. */
   marginPercentagePoints: z.number(),
 });
 export type AttendanceRecovery = z.infer<typeof attendanceRecoverySchema>;
@@ -265,9 +204,7 @@ export const subjectAttendanceSummarySchema = z.object({
     late: z.number().int().min(0),
     excused: z.number().int().min(0),
     cancelled: z.number().int().min(0),
-    /** Conducted classes that were not attended under the active policy. */
     missed: z.number().int().min(0),
-    /** Classes credited as attended under the active policy. */
     attended: z.number().int().min(0),
   }),
   percentage: z.number().min(0).max(100).nullable(),
@@ -284,11 +221,6 @@ export const attendanceSummarySchema = z.object({
     fullName: z.string(),
   }),
   term: namedRefOptionalSchema,
-  /**
-   * Overall attendance is attended ÷ conducted across *all* subjects — not the
-   * mean of subject percentages. Averaging percentages would let a subject with a
-   * single class distort the overall figure, which institutions do not accept.
-   */
   overall: subjectAttendanceSummarySchema.shape.counts
     .extend({
       percentage: z.number().min(0).max(100).nullable(),
@@ -298,11 +230,9 @@ export const attendanceSummarySchema = z.object({
     })
     .nullable(),
   subjects: z.array(subjectAttendanceSummarySchema),
-  /** Subjects below the requirement, surfaced first on the student dashboard. */
   shortfallSubjects: z.array(subjectAttendanceSummarySchema),
   policy: attendancePolicySchema,
   generatedAt: instantSchema,
-  /** True when served from cache; lets the client show "updated N minutes ago". */
   cached: z.boolean(),
 });
 export type AttendanceSummary = z.infer<typeof attendanceSummarySchema>;
@@ -320,7 +250,6 @@ export const attendanceHistoryEntrySchema = z.object({
     courseCode: z.string(),
     courseTitle: z.string(),
   }),
-  /** Null for a cancelled session, where no per-student mark exists. */
   status: attendanceStatusSchema.nullable(),
   corrected: z.boolean(),
   correctionReason: z.string().nullable(),
@@ -339,7 +268,6 @@ export const attendanceHistoryQuerySchema = listQuerySchema.extend({
 });
 export type AttendanceHistoryQuery = z.infer<typeof attendanceHistoryQuerySchema>;
 
-/** Per-offering history used by the "subject detail" drawer on the student page. */
 export const subjectAttendanceDetailSchema = z.object({
   summary: subjectAttendanceSummarySchema,
   policy: attendancePolicySchema,

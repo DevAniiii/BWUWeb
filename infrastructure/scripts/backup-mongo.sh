@@ -1,36 +1,4 @@
 #!/usr/bin/env bash
-#
-# backup-mongo.sh — take a compressed, timestamped MongoDB snapshot and prune
-# old snapshots.
-#
-# The snapshot is a single gzip archive produced by `mongodump --gzip --archive`,
-# which captures every collection plus the indexes, and can be restored with a
-# single command (`restore-mongo.sh`). Snapshots land in
-# `infrastructure/backups/` (git-ignored) as `<database>-<UTC timestamp>.archive.gz`.
-#
-# The script prefers a local `mongodump`. When the MongoDB Database Tools are not
-# installed it falls back to running mongodump inside the Compose `mongo`
-# container, which is how most developers and CI runners will use it.
-#
-# Credentials are never printed: the connection string is passed straight to
-# mongodump and is not echoed, not written to a log and not included in the file
-# name.
-#
-# Usage:
-#   backup-mongo.sh [--help]
-#
-# Configuration (environment, also read from .env and
-# infrastructure/docker/.env when present):
-#   MONGODB_URI            Required. Connection string to back up.
-#   MONGODB_DB_NAME        Used to name the archive (default: from the URI, else
-#                          bwu_ams).
-#   BACKUP_DIR             Destination directory (default:
-#                          <repo>/infrastructure/backups).
-#   BACKUP_RETENTION_DAYS  Delete archives older than this many days
-#                          (default: 14; 0 deletes anything older than 24 h).
-#   MONGO_TOOL_MODE        auto (default) | local | docker.
-#   MONGODUMP_BIN          mongodump executable name (default: mongodump).
-#
 set -euo pipefail
 
 SCRIPT_NAME="${0##*/}"
@@ -83,8 +51,6 @@ fail_usage() {
   exit 2
 }
 
-# load_env_file FILE — export KEY=VALUE pairs from a dotenv file without
-# overwriting variables that are already set. Never evaluates the file.
 load_env_file() {
   local file="$1" line key value
   [ -f "$file" ] || return 0
@@ -166,7 +132,6 @@ case "$MONGO_TOOL_MODE" in
   *) fail_usage "MONGO_TOOL_MODE must be one of: auto, local, docker" ;;
 esac
 
-# Database name: explicit setting, else the one in the URI, else the default.
 if [ -z "$MONGODB_DB_NAME" ]; then
   if [[ "$MONGODB_URI" =~ ^[a-z+]+://([^@/?#]*@)?[^/?#]+/([^?#]+) ]]; then
     MONGODB_DB_NAME="${BASH_REMATCH[2]}"
@@ -178,9 +143,6 @@ case "$MONGODB_DB_NAME" in
   *[!A-Za-z0-9_.-]*) fail_usage "MONGODB_DB_NAME contains unsupported characters" ;;
 esac
 
-# ---------------------------------------------------------------------------
-# Choose how to run mongodump
-# ---------------------------------------------------------------------------
 compose() {
   docker compose -f "$DOCKER_COMPOSE_FILE" "$@"
 }
@@ -204,9 +166,6 @@ if [ "$TOOL_MODE" = "docker" ]; then
     die "compose file not found at $DOCKER_COMPOSE_FILE"
   compose ps --status running --services 2>/dev/null | grep -qx 'mongo' ||
     die "the 'mongo' Compose service is not running; start it with 'docker compose -f infrastructure/docker/docker-compose.yml up -d mongo'"
-  # Inside the mongo container the database is always local; only the host part
-  # of the connection string needs rewriting. Credentials, database and options
-  # are preserved so the dump is taken with the same identity the API uses.
   if [[ "$MONGODB_URI" =~ ^([a-z+]+://)(([^@/?#]*@))?([^/?#]+)(.*)$ ]]; then
     IN_CONTAINER_URI="${BASH_REMATCH[1]}${BASH_REMATCH[2]}127.0.0.1:27017${BASH_REMATCH[5]}"
   else
@@ -229,9 +188,6 @@ if [ "$TOOL_MODE" = "local" ]; then
     die "mongodump failed; no archive was written"
   fi
 else
-  # The archive is written inside the container and copied out afterwards:
-  # streaming it over stdout risks mixing mongodump's progress output into the
-  # archive.
   REMOTE_ARCHIVE="/tmp/ams-backup-$$.archive.gz"
   cleanup_remote() {
     compose exec -T mongo rm -f "$REMOTE_ARCHIVE" >/dev/null 2>&1 || true
@@ -248,9 +204,6 @@ fi
 
 [ -s "$ARCHIVE" ] || die "the backup archive is missing or empty: $ARCHIVE"
 
-# ---------------------------------------------------------------------------
-# Retention
-# ---------------------------------------------------------------------------
 PRUNED="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.archive.gz' -mtime "+$BACKUP_RETENTION_DAYS" -print -delete || true)"
 if [ -n "$PRUNED" ]; then
   PRUNED_COUNT="$(printf '%s\n' "$PRUNED" | wc -l | tr -d ' ')"

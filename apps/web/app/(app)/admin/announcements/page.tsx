@@ -27,31 +27,6 @@ import {
 } from "@/lib/query/hooks";
 import { formatDateTime } from "@/lib/format";
 
-/**
- * Institutional communication.
- *
- * ## Two artefacts, one screen
- *
- * A **notification** is a message pushed into an account's feed; it is transient and its
- * job is to make somebody look at something now. An **announcement** is durable published
- * content that somebody reads later, and can be pinned, prioritised and expired.
- *
- * The registrar routinely wants both for the same news, so both forms live here and share
- * one targeting block. Sending only a notification when an announcement was also needed is
- * the common mistake this layout is designed to prevent.
- *
- * ## Targeting by department and by year
- *
- * The two axes a registrar actually uses are *which department* and *which intake year*.
- * A batch is one admission year of one programme, so `department + batch` expresses
- * "the 2023 intake in Computer Science" exactly — which is what "specific year students"
- * means in practice. Sections are offered for the case where a single class must be told
- * something (a lab moved, a test postponed).
- *
- * The recipient count is resolved **server-side** and shown before sending, because a
- * broadcast cannot be recalled. The count is deliberately visible as a number, not as a
- * reassurance: if it says 600 when 30 were intended, that is the moment to notice.
- */
 
 type Mode = "notification" | "announcement";
 
@@ -69,21 +44,14 @@ export default function AdminAnnouncementsPage() {
 
   const [mode, setMode] = useState<Mode>("notification");
 
-  // Shared targeting.
   const [audience, setAudience] = useState<BroadcastAudience>("students");
   const [departmentId, setDepartmentId] = useState("");
   const [programmeId, setProgrammeId] = useState("");
   const [batchId, setBatchId] = useState("");
   const [sectionId, setSectionId] = useState("");
 
-  // Message.
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  /**
-   * Notifications use `low | normal | high`; announcements use `normal | important | urgent`.
-   * The control shows the notification vocabulary and the announcement request maps it,
-   * because two different triples in one dropdown would be unreadable.
-   */
   const [priority, setPriority] = useState<"low" | "normal" | "high">("normal");
   const [pinned, setPinned] = useState(false);
   const [publishNow, setPublishNow] = useState(true);
@@ -92,11 +60,6 @@ export default function AdminAnnouncementsPage() {
 
   const data = structure.data;
 
-  /**
-   * The cascading selects are filtered by the level above. Choosing a department narrows
-   * the programmes; choosing a programme narrows the batches to that programme's intakes,
-   * which is what makes "department + year" a two-click choice rather than a hunt.
-   */
   const departmentOptions = useMemo(
     () => (data?.departments ?? []).map((entry) => ({ value: entry.id, label: `${entry.code} — ${entry.name}` })),
     [data],
@@ -123,11 +86,6 @@ export default function AdminAnnouncementsPage() {
     [data, batchId],
   );
 
-  /**
-   * The preview target is `null` until at least one group is chosen, which mirrors the
-   * server's rule: a target with no group dimension is refused, so the form never offers
-   * to count "everyone".
-   */
   const target = useMemo(() => {
     if (!departmentId && !programmeId && !batchId && !sectionId) return null;
     return {
@@ -173,11 +131,6 @@ export default function AdminAnnouncementsPage() {
           }.`,
         );
       } else {
-        /**
-         * An announcement's scope is a single record, so the most specific chosen level is
-         * used. If a section was chosen the announcement is scoped to it; otherwise to the
-         * batch, then the programme, then the department.
-         */
         const scope = sectionId
           ? { scopeType: "section" as const, scopeId: sectionId }
           : batchId
@@ -230,7 +183,6 @@ export default function AdminAnnouncementsPage() {
       />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-        {/* ————————————————————————————— compose ————————————————————————————— */}
         <section aria-labelledby="compose-heading" className="rounded-[6px] border border-border bg-surface">
           <div className="flex items-center gap-1 border-b border-border px-3 py-2">
             <h2 id="compose-heading" className="sr-only">
@@ -261,7 +213,6 @@ export default function AdminAnnouncementsPage() {
           </div>
 
           <div className="space-y-4 px-4 py-4">
-            {/* ————— who ————— */}
             <fieldset className="space-y-3">
               <legend className="mb-1 text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                 Who receives this
@@ -330,7 +281,6 @@ export default function AdminAnnouncementsPage() {
               </div>
             </fieldset>
 
-            {/* ————— what ————— */}
             <Field label="Title" id="title" required>
               <Input
                 value={title}
@@ -422,7 +372,6 @@ export default function AdminAnnouncementsPage() {
           </div>
         </section>
 
-        {/* ————————————————————————————— recent ————————————————————————————— */}
         <aside aria-labelledby="recent-heading" className="rounded-[6px] border border-border bg-surface">
           <h2 id="recent-heading" className="border-b border-border px-3 py-2 text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
             Recent announcements
@@ -464,7 +413,6 @@ export default function AdminAnnouncementsPage() {
     </div>
   );
 }
-/** Maps the notification vocabulary onto the announcement one. */
 function toAnnouncementPriority(value: "low" | "normal" | "high"): AnnouncementPriority {
   if (value === "high") return "urgent";
   if (value === "low") return "normal";

@@ -51,29 +51,6 @@ import {
   type AttendanceOfferingLabels,
 } from "./attendance.serialiser.js";
 
-/**
- * Attendance writes.
- *
- * This service owns the write path; `attendance-summary.service.ts` owns the read
- * and aggregation path. The split exists because the two have different failure
- * modes: a write must be transactional and pessimistically scoped, while a read
- * must be set-based and cacheable.
- *
- * Three rules are enforced here and nowhere else:
- *
- *  1. **Scope, not just permission.** Holding `attendance:record:write` says "may
- *     mark attendance"; it does not say "may mark attendance *here*". Every
- *     mutation resolves an active `FacultyAssignmentModel` for the offering (or
- *     the administrator role) before touching a document.
- *
- *  2. **Optimistic concurrency is mandatory on roster saves.** Two instructors
- *     editing one class from two devices is a real workflow; the second save must
- *     fail loudly (`CONFLICT`) rather than silently overwrite the first.
- *
- *  3. **Cache invalidation runs only after the transaction commits.** A plan is
- *     applied once the database has accepted the write, never inside the
- *     transaction, so a rolled-back write cannot leave a cold or wrong cache.
- */
 
 export interface RequestAuditContext {
   readonly requestId?: string | null;
@@ -137,18 +114,9 @@ export interface AttendanceService {
     principal: AuthenticatedPrincipal,
     context?: RequestAuditContext,
   ): Promise<{ fileName: string; csv: string }>;
-  /**
-   * Resource-scope guard for the report routes. The report itself is built by the
-   * summary service; keeping the guard here means the scope rule has exactly one
-   * implementation.
-   */
   assertOfferingReadable(offeringId: string, principal: AuthenticatedPrincipal): Promise<void>;
 }
 
-// ————————————————————————————— Structural row types —————————————————————————————
-// The frozen cross-module models are typed by their own modules; these narrow
-// views describe exactly the fields attendance reads, which keeps a change in
-// another module's schema from silently changing a comparison here.
 
 type SessionRow = {
   _id: unknown;
@@ -242,7 +210,6 @@ type AuditRow = {
   at: Date;
 };
 
-// ————————————————————————————— Helpers —————————————————————————————
 
 function objectId(value: string): Types.ObjectId {
   if (!Types.ObjectId.isValid(value)) {
@@ -269,7 +236,6 @@ function assertPermission(principal: AuthenticatedPrincipal, permission: Permiss
   if (!holds(principal, permission)) throw permissionDenied(permission);
 }
 
-/** MongoDB duplicate-key violation (unique index). */
 function isDuplicateKeyError(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === 11000;
 }
@@ -278,10 +244,6 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
-/**
- * `YYYY-MM-DD` → the `Date` pinned to UTC midnight. The stored instant is a
- * convention; the calendar day is what the academic rules are expressed in.
- */
 function utcMidnight(calendarDate: string): Date {
   const parsed = new Date(`${calendarDate}T00:00:00.000Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== calendarDate) {
@@ -290,13 +252,6 @@ function utcMidnight(calendarDate: string): Date {
   return parsed;
 }
 
-/**
- * Renders a stored term boundary as a `YYYY-MM-DD` calendar day **in the
- * institution's timezone**. Term rows may hold either a calendar-day string (the
- * documented convention) or a BSON date, so both are handled; comparing in the
- * institution's zone is what makes "is this class inside the term?" correct for a
- * term boundary stored as an instant.
- */
 function calendarDayInZone(value: string | Date | null | undefined, timeZone: string): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
@@ -315,7 +270,6 @@ function calendarDayInZone(value: string | Date | null | undefined, timeZone: st
   return year && month && day ? `${year}-${month}-${day}` : null;
 }
 
-/** True when `submittedAt` is older than the policy's correction window. */
 function isSessionLocked(
   session: Pick<SessionRow, "submittedAt" | "lockedAt">,
   policy: AttendancePolicy,
@@ -339,7 +293,6 @@ function isWithinCorrectionWindow(
   return elapsedMs <= policy.correctionWindowHours * 3_600_000;
 }
 
-/** RFC-4180 cell: quote when the value contains a comma, quote or newline. */
 function csvCell(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
@@ -352,19 +305,16 @@ function emptyCounts(): AttendanceCounts {
   return { total: 0, present: 0, absent: 0, late: 0, excused: 0, unmarked: 0 };
 }
 
-/** `YYYY-MM-DD` for a stored session date (UTC-midnight convention). */
 function calendarDateOf(value: Date | string): string {
   if (typeof value === "string") return value.slice(0, 10);
   const iso = value.toISOString();
   return iso.slice(0, 10);
 }
 
-/** Human label for an audit entry: `<date> <slot>`. */
 function sessionLabel(session: Pick<SessionRow, "date" | "slot">): string {
   return `${calendarDateOf(session.date)} ${session.slot}`.trim();
 }
 
-// ————————————————————————————— Service —————————————————————————————
 
 export function createAttendanceService(deps: Deps): AttendanceService {
   async function loadSessionRow(sessionId: string): Promise<SessionRow> {
@@ -380,7 +330,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
   }
 
   async function loadOfferingRow(offeringId: string): Promise<OfferingRow> {
-    // Index: `course_offerings._id` primary key.
     const row = (await CourseOfferingModel.findById(offeringId).lean()) as unknown as OfferingRow | null;
     if (!row) throw notFound("Course offering", offeringId);
     return row;
@@ -389,13 +338,11 @@ export function createAttendanceService(deps: Deps): AttendanceService {
   async function loadTermRow(termId: unknown): Promise<TermRow | null> {
     const id = optionalObjectId(termId);
     if (!id) return null;
-    // Index: `academic_terms._id` primary key.
     return await deps.mongo.connection
       .collection(COLLECTIONS.academicTerms)
       .findOne({ _id: id });
   }
 
-  /** One indexed existence check: `faculty_assignments { facultyUserId, isActive }`. */
   async function isActiveInstructor(userId: string, offeringId: string): Promise<boolean> {
     const assignment = await FacultyAssignmentModel.exists({
       courseOfferingId: objectId(offeringId),
@@ -405,11 +352,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
     return assignment !== null;
   }
 
-  /**
-   * Resource scope for one offering: an active faculty assignment, or the
-   * administrator role. Returns whether the caller is an instructor so the caller
-   * can compute `canEdit` without a second query.
-   */
   async function resolveScope(
     principal: AuthenticatedPrincipal,
     offeringId: string,
@@ -423,37 +365,7 @@ export function createAttendanceService(deps: Deps): AttendanceService {
     return { isInstructor: instructor, isAdmin: admin };
   }
 
-  /**
-   * The term boundary check. A class may only be opened inside the offering's
-   * academic term; the comparison is done on calendar days in the institution's
-   * timezone, never on raw instants.
-   */
 
-  /**
-   * Enforces the recording window: attendance may only be recorded **on the day of the
-   * class**, up to 23:59 in the institution's timezone.
-   *
-   * ## Why a same-day window rather than an open register
-   *
-   * A register filled in a week later is not a record of what happened; it is a
-   * reconstruction. It also lets a faculty member wait until a student complains and then
-   * write the outcome backwards. Restricting the window to the day itself keeps the register
-   * contemporaneous, which is the property that makes an attendance percentage defensible.
-   *
-   * ## Which failures each message describes
-   *
-   * The check runs against the institution's local calendar day, not the server's UTC day,
-   * so a class at 14:00 IST is still "today" at 23:59 IST even though it is already the next
-   * day in UTC. Both directions are refused: a future date is not yet recordable, and a past
-   * date has closed.
-   *
-   * ## What is *not* blocked
-   *
-   * An administrator correcting a historical record goes through the correction-request
-   * path, which records a reason and an approval. This guard applies to ordinary faculty
-   * entry, so closing the window does not make a genuine historical error unfixable — it
-   * makes it fixable only with an audit trail.
-   */
   async function assertWithinRecordingWindow(calendarDate: string): Promise<void> {
     const settings = await deps.settings.get();
     const zone = settings.institution.timezone;
@@ -499,10 +411,8 @@ export function createAttendanceService(deps: Deps): AttendanceService {
     }
   }
 
-  /** The active roster joined to student identity, in ONE aggregation. */
   async function loadRoster(offeringId: string): Promise<RosterRow[]> {
     return await EnrolmentModel.aggregate([
-      // Index: `enrolments` `{ courseOfferingId: 1, status: 1 }`.
       { $match: { courseOfferingId: objectId(offeringId), status: "active" } },
       {
         $lookup: {
@@ -526,12 +436,10 @@ export function createAttendanceService(deps: Deps): AttendanceService {
     ]);
   }
 
-  /** User references for a bounded set of identifiers, in one query. */
   async function loadUserRefs(ids: readonly unknown[]): Promise<Map<string, UserRow>> {
     const wanted = [...new Set(ids.map((value) => toId(value)).filter(isNonEmptyString))];
     const result = new Map<string, UserRow>();
     if (wanted.length === 0) return result;
-    // Index: `users._id` primary key.
     const rows = (await UserModel.find({ _id: { $in: wanted.map((id) => objectId(id)) } }, { name: 1, email: 1 }).lean()) as unknown as UserRow[];
     for (const row of rows) result.set(toId(row._id), row);
     return result;
@@ -542,7 +450,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
     enrollmentNumber: string;
     fullName: string;
   }> {
-    // Index: `student_profiles.userId` unique.
     const profile = (await StudentProfileModel.findOne({ userId: objectId(studentUserId) }).lean()) as unknown as ProfileRow | null;
     if (profile) {
       return {
@@ -555,7 +462,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
     return { id: studentUserId, enrollmentNumber: "", fullName: user?.name ?? "" };
   }
 
-  /** Builds the full session detail (session + roster + policy). */
   async function buildSessionDetail(
     sessionId: string,
     principal: AuthenticatedPrincipal,
@@ -566,13 +472,11 @@ export function createAttendanceService(deps: Deps): AttendanceService {
     const [labels, roster, records, policy, userRefs] = await Promise.all([
       loadOfferingLabels(deps, [toId(session.courseOfferingId)]),
       loadRoster(toId(session.courseOfferingId)),
-      // Index: `attendance_records` unique `{ sessionId: 1, studentUserId: 1 }`.
       AttendanceRecordModel.find({ sessionId: objectId(toId(session._id)) }).lean() as unknown as Promise<RecordRow[]>,
       deps.settings.resolveAttendancePolicy({
         courseOfferingId: toId(session.courseOfferingId),
         programmeId: toId(session.programmeId) || null,
       }),
-      // Bounded set of actor ids, resolved in one batched query.
       loadUserRefs([session.markedByUserId, session.cancelledByUserId].filter(Boolean)),
     ]);
 
@@ -621,18 +525,15 @@ export function createAttendanceService(deps: Deps): AttendanceService {
     );
   }
 
-  /** Counts snapshot recomputed from the records after a write. */
   async function recomputeCounts(
     sessionObjectId: Types.ObjectId,
     offeringObjectId: Types.ObjectId,
     session: ClientSession | null,
   ): Promise<AttendanceCounts> {
     const [statusRows, rosterTotal] = await Promise.all([
-      // Index: `attendance_records` unique `{ sessionId: 1, studentUserId: 1 }` prefix.
       AttendanceRecordModel.find({ sessionId: sessionObjectId }, { status: 1 }).session(session).lean() as Promise<
         Array<{ status: string }>
       >,
-      // Index: `enrolments` `{ courseOfferingId: 1, status: 1 }`.
       EnrolmentModel.countDocuments({ courseOfferingId: offeringObjectId, status: "active" }).session(session),
     ]);
     const counts = emptyCounts();
@@ -647,7 +548,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
     return counts;
   }
 
-  /** Applies a cache plan; always called after the transaction has committed. */
   async function invalidate(plan: InvalidationPlan): Promise<void> {
     await deps.cache.invalidate(plan);
   }
@@ -673,27 +573,12 @@ export function createAttendanceService(deps: Deps): AttendanceService {
   function dedupeRecords(
     records: SaveAttendanceRequest["records"],
   ): Array<{ studentUserId: string; status: AttendanceStatus }> {
-    // Last write wins within a single request; the unique index still guarantees
-    // one stored mark per student.
     const map = new Map<string, AttendanceStatus>();
     for (const record of records) map.set(record.studentUserId, record.status);
     return [...map.entries()].map(([studentUserId, status]) => ({ studentUserId, status }));
   }
 
 
-  /**
-   * Associates a submitted session with the class occurrence it fulfils, then resolves that
-   * occurrence's reminders.
-   *
-   * ## How the occurrence is identified
-   *
-   * An occurrence is uniquely identified by `(courseOfferingId, scheduledDate, period)`. A
-   * session is created by a faculty member who chooses an offering, a date and a period — the
-   * same three facts — so the match is exact rather than heuristic. If no occurrence matches,
-   * the register was entered for a class that is not on the timetable (a make-up class or an
-   * ad-hoc session); the session is still valid, it simply has no scheduled class to settle,
-   * and the reminder system will never have raised one for it in the first place.
-   */
   async function linkOccurrenceAndResolve(sessionId: string): Promise<void> {
     const session = await AttendanceSessionModel.findById(sessionId).lean();
     if (!session) return;
@@ -703,7 +588,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
     const occurrence = await ClassOccurrenceModel.findOneAndUpdate(
       {
         courseOfferingId: session.courseOfferingId,
-        // Stored as UTC midnight, matching the generator.
         scheduledDate: new Date(`${dateKey}T00:00:00.000Z`),
         period: session.slot,
         state: "scheduled",
@@ -713,8 +597,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
     );
     if (!occurrence) return;
 
-    // Dynamically imported so the attendance module does not depend on the monitoring
-    // service at module scope, which would create an import cycle through the timetable.
     const { createMonitoringService } = await import("../monitoring/monitoring.service.js");
     await createMonitoringService(deps).resolveForOccurrence(toId(occurrence._id));
   }
@@ -723,7 +605,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
   return {
     async createSession(input, principal, context) {
       const offering = await loadOfferingRow(input.courseOfferingId);
-      // An active instructor, or an administrator who can read any attendance.
       await resolveScope(principal, input.courseOfferingId, "attendance:read:any");
 
       const requestedDate = utcMidnight(input.date);
@@ -735,8 +616,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
         async (session) => {
           let document: { _id: unknown };
           try {
-            // The unique index `{ courseOfferingId, date, slot }` is the duplicate
-            // guard; probing first would leave a check-then-insert race.
             const [inserted] = await AttendanceSessionModel.create(
               [
                 {
@@ -846,9 +725,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
         }
       }
 
-      // One `$in` round trip. Unknown students reject the whole request rather than
-      // being silently skipped, so a client bug cannot produce a partial roster
-      // the caller believes was saved.
       const enrolmentRows = (await EnrolmentModel.find({
         courseOfferingId: objectId(offeringId),
         status: "active",
@@ -870,8 +746,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
         async (session) => {
           let current = existing;
 
-          // A session can be created lazily by the first save. The unique index
-          // still guards two devices racing to open the same period.
           if (!current) {
             const info = input.session;
             if (!info) {
@@ -932,8 +806,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
           const sessionObjectId = objectId(toId(current._id));
           const offeringObjectId = objectId(toId(current.courseOfferingId));
 
-          // Compare-and-swap per record: the update filter carries the version we
-          // read inside this transaction, so a concurrent save loses loudly.
           const existingRecords = (await AttendanceRecordModel.find({ sessionId: sessionObjectId })
             .session(session)
             .lean()) as unknown as RecordRow[];
@@ -995,12 +867,8 @@ export function createAttendanceService(deps: Deps): AttendanceService {
             }
           }
 
-          // The counts snapshot is a denormalisation for list screens; it is
-          // recomputed from the records after the write, never incremented.
           const counts = await recomputeCounts(sessionObjectId, offeringObjectId, session);
 
-          // `mode: "draft"` never demotes a submitted roster: a draft save after
-          // submission must not hide already-published marks from students.
           const submissionState =
             input.mode === "submit"
               ? "submitted"
@@ -1056,19 +924,8 @@ export function createAttendanceService(deps: Deps): AttendanceService {
         { logger: deps.logger, label: "attendance.saveRoster" },
       );
 
-      // Only after the commit: a rolled-back save must not invalidate anything.
       await invalidate(invalidationForOffering(offeringId, result.affectedStudentIds));
 
-      /**
-       * Link the submission back to the scheduled class it fulfils, and settle any
-       * attendance reminder that was raised for it.
-       *
-       * This is deliberately after the commit and deliberately non-fatal: the register is
-       * saved and the students' records are correct, so a failure to update the monitoring
-       * bookkeeping must not turn a successful submission into an error. The monitoring pass
-       * repairs it on its next run, because it resolves reminders for any occurrence whose
-       * session reads `submitted`.
-       */
       if (input.mode === "submit") {
         try {
           await linkOccurrenceAndResolve(result.sessionId);
@@ -1145,8 +1002,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
 
           await deps.audit.record({
             action: "attendance.record_corrected",
-            // The history endpoint reads one session's trail, so the correction is
-            // recorded against the session and names the student inside the change.
             resourceType: "attendance_session",
             resourceId: toId(session._id),
             resourceLabel: sessionLabel(session),
@@ -1217,9 +1072,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
             throw conflict("This session was changed by someone else. Reload and try again.");
           }
 
-          // The records are kept for history; only the session status excludes them
-          // from every calculation. The snapshot is still recomputed so the list
-          // screen and the records cannot disagree.
           const counts = await recomputeCounts(
             objectId(sessionId),
             objectId(offeringId),
@@ -1348,8 +1200,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
       const session = await loadSessionRow(sessionId);
       await resolveScope(principal, toId(session.courseOfferingId));
 
-      // Index: `audit_logs { resourceType: 1, resourceId: 1, at: -1 }`, traversed
-      // backwards for chronological order. One query, no per-entry lookups.
       const entries = (await AuditLogModel.find({
         resourceType: "attendance_session",
         resourceId: new Types.ObjectId(toId(session._id)),
@@ -1367,7 +1217,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
         "attendance.session_reopened": "session_reopened",
       };
 
-      // One batched query resolves every student named by any entry on the page.
       const studentIds = new Set<string>();
       for (const entry of entries) {
         for (const change of entry.changes ?? []) {
@@ -1378,7 +1227,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
       }
       const nameByStudent = new Map<string, string>();
       if (studentIds.size > 0) {
-        // Index: `student_profiles.userId` unique.
         const profiles = (await StudentProfileModel.find(
           { userId: { $in: [...studentIds].map((id) => objectId(id)) } },
           { userId: 1, fullName: 1 },
@@ -1444,9 +1292,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
         };
       }
 
-      // `mine` and a caller without `attendance:read:any` both resolve to the
-      // offerings the caller is actively assigned to. Index:
-      // `faculty_assignments { facultyUserId: 1, isActive: 1 }`.
       const restrictToOwn = query.mine || !holds(principal, "attendance:read:any");
       if (restrictToOwn) {
         const assigned = (await FacultyAssignmentModel.find({
@@ -1459,8 +1304,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
         }
         filter.courseOfferingId = { $in: allowed.map((id) => objectId(id)) };
         if (query.facultyUserId && query.facultyUserId !== principal.userId) {
-          // Asking for another instructor's sessions within one's own offerings is
-          // legitimate; the offering restriction above is the boundary.
           filter.facultyUserId = objectId(query.facultyUserId);
         }
       }
@@ -1470,10 +1313,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
       const page = query.page ?? 1;
       const pageSize = query.pageSize ?? 25;
 
-      // Index: `{ courseOfferingId: 1, date: -1 }`, `{ sectionId: 1, date: -1 }`,
-      // `{ facultyUserId: 1, date: -1 }`, `{ status: 1, date: -1 }` or, for the
-      // unscoped administrator feed, `{ date: -1 }`. `$facet` returns the page and
-      // the total in one round trip.
       const facets = (await AttendanceSessionModel.aggregate([
         { $match: filter },
         { $sort: { [sortBy]: sortDir, _id: sortDir } },
@@ -1487,8 +1326,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
       const rows = facets[0]?.rows ?? [];
       const total = facets[0]?.total?.[0]?.value ?? 0;
 
-      // Labels and user references are loaded in one batched query each, never per
-      // row: `loadOfferingLabels` is a single aggregation over the page's ids.
       const offeringIds = [...new Set(rows.map((row) => toId(row.courseOfferingId)))];
       const [labels, userRefs] = await Promise.all([
         loadOfferingLabels(deps, offeringIds),
@@ -1497,9 +1334,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
         ),
       ]);
 
-      // The policy decides the lock badge on the list, so it is resolved per
-      // distinct offering on this page (the session carries its programme id, so
-      // no extra query is needed for the resolution itself).
       const policyByOffering = new Map<string, AttendancePolicy>();
       for (const row of rows) {
         const offeringId = toId(row.courseOfferingId);
@@ -1552,7 +1386,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
       if (range.from) dateFilter.$gte = utcMidnight(range.from);
       if (range.to) dateFilter.$lte = utcMidnight(range.to);
 
-      // Index: `{ courseOfferingId: 1, date: -1 }` traversed forwards.
       const sessions = (await AttendanceSessionModel.find({
         courseOfferingId: objectId(offeringId),
         submissionState: "submitted",
@@ -1576,7 +1409,6 @@ export function createAttendanceService(deps: Deps): AttendanceService {
           : ((await AttendanceRecordModel.find(
               { sessionId: { $in: sessionIds } },
               { sessionId: 1, studentUserId: 1, status: 1 },
-              // Index: `attendance_records` unique `{ sessionId: 1, studentUserId: 1 }`.
             ).lean()) as unknown as Array<{ sessionId: unknown; studentUserId: unknown; status: string }>);
       const statusByKey = new Map(
         records.map((record) => [`${toId(record.sessionId)}::${toId(record.studentUserId)}`, record.status]),

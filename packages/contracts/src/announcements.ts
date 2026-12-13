@@ -9,15 +9,6 @@ import {
 import { booleanQueryParamSchema, instantSchema, listQuerySchema, objectIdSchema } from "./common/primitives.js";
 import { namedRefOptionalSchema, userRefSchema } from "./common/dto.js";
 
-/**
- * Announcement contracts.
- *
- * Targeting is two-dimensional on purpose. `audience` answers *who*, `scopeType`
- * + `scopeId` answer *where*: "all students in B.Tech CSE 2023" needs both
- * ("students" narrowed to one batch). Keeping them separate avoids an
- * ever-growing enumeration of combined values and lets the API build a single
- * indexed query per dimension.
- */
 
 export const announcementDtoSchema = z.object({
   id: objectIdSchema,
@@ -31,11 +22,9 @@ export const announcementDtoSchema = z.object({
   pinned: z.boolean(),
   publishedAt: instantSchema.nullable(),
   expiresAt: instantSchema.nullable(),
-  /** True when the announcement is past its expiry and no longer listed. */
   isExpired: z.boolean(),
   createdBy: userRefSchema.nullable(),
   publishedBy: userRefSchema.nullable(),
-  /** Whether the signed-in account has already read it (list endpoints only). */
   read: z.boolean().nullable(),
   attachmentUrl: z.string().nullable(),
   createdAt: instantSchema,
@@ -53,7 +42,6 @@ export const createAnnouncementRequestSchema = z
     priority: announcementPrioritySchema.default("normal"),
     pinned: z.boolean().default(false),
     expiresAt: instantSchema.nullable().optional(),
-    /** Publish immediately, or keep as a draft for later. */
     publish: z.boolean().default(false),
     attachmentUrl: z.string().url().max(2048).nullable().optional(),
   })

@@ -9,22 +9,6 @@ import { serialiseError, type Logger } from "../logger.js";
 import { getRequestId } from "./request-context.js";
 import { buildErrorBody } from "./respond.js";
 
-/**
- * The single place a response becomes an error.
- *
- * Centralising this is a security control, not just tidiness. Three rules are
- * enforced here and nowhere else:
- *
- *  1. **Only expected failures describe themselves.** An `AppError` carries a
- *     message written for the caller. Anything else is a bug, and the client
- *     receives a generic `INTERNAL_ERROR` with a correlation id — never a stack
- *     trace, a driver message, or a database field name.
- *  2. **Every error is logged with its correlation id.** Operational failures must
- *     be visible server-side even when the client is told nothing useful.
- *  3. **Database errors are translated, not forwarded.** A raw `MongoServerError`
- *     leaks collection and index names, and a duplicate-key message leaks the
- *     value that collided.
- */
 
 interface MongoDuplicateKeyError {
   code: number;
@@ -41,13 +25,6 @@ function isDuplicateKeyError(error: unknown): error is MongoDuplicateKeyError {
   );
 }
 
-/**
- * Turns a duplicate-key violation into a useful field error.
- *
- * The unique index is the last line of defence against duplicate academic records,
- * so when it fires the caller needs to know *which* value collided. The index name
- * and collection names are deliberately not included.
- */
 function duplicateKeyToIssues(error: MongoDuplicateKeyError): {
   issues: ApiFieldIssue[];
   message: string;
@@ -66,11 +43,6 @@ function duplicateKeyToIssues(error: MongoDuplicateKeyError): {
   return { issues, message };
 }
 
-/**
- * Translation from the driver's error alphabet to ours.
- * Returns `null` when the error is not one we recognise, so the caller can fall
- * through to the generic handling rather than mislabelling a genuine bug.
- */
 function translateKnownError(error: unknown): AppError | null {
   if (isDuplicateKeyError(error)) {
     const { issues, message } = duplicateKeyToIssues(error);
@@ -81,15 +53,12 @@ function translateKnownError(error: unknown): AppError | null {
     const issues: ApiFieldIssue[] = Object.entries(error.errors).map(([path, detail]) => ({
       path,
       code: detail.kind ?? "invalid",
-      // Mongoose writes these messages, and they describe the constraint rather
-      // than the data, so they are safe to surface.
       message: detail.message,
     }));
     return new AppError("VALIDATION_FAILED", "Some values are not acceptable", { issues });
   }
 
   if (error instanceof MongooseError.CastError) {
-    // A malformed identifier in a path parameter is a bad request, not a 500.
     return new AppError("VALIDATION_FAILED", "The request contains an invalid identifier", {
       issues: [{ path: error.path, code: "invalid_type", message: "Not a valid identifier" }],
     });
@@ -100,7 +69,6 @@ function translateKnownError(error: unknown): AppError | null {
   }
 
   if (error instanceof MongooseError.StrictModeError) {
-    // Reached only if a service bypassed the Zod allow-list; treat as a bug.
     return new AppError("INTERNAL_ERROR", "The request contained an unsupported field");
   }
 
@@ -117,8 +85,6 @@ export function createErrorHandler(options: { env: Env; logger: Logger }) {
     next: NextFunction,
   ): void {
     if (res.headersSent) {
-      // The response is already on the wire; the only correct action is to let
-      // Express destroy the connection.
       next(error);
       return;
     }
@@ -140,8 +106,6 @@ export function createErrorHandler(options: { env: Env; logger: Logger }) {
       return;
     }
 
-    // Expected failures are logged at a level that reflects their severity: a
-    // failed sign-in is information, an unavailable dependency is a page.
     const level =
       resolved.status >= 500
         ? "error"
@@ -176,9 +140,6 @@ export function createErrorHandler(options: { env: Env; logger: Logger }) {
       if (typeof retryAfter === "number") res.setHeader("Retry-After", String(retryAfter));
     }
 
-    // A 401 must also clear the stale cookie, otherwise the browser keeps
-    // presenting a credential the server has already rejected and every
-    // subsequent navigation fails identically.
     if (resolved.code === "SESSION_EXPIRED" || resolved.code === "SESSION_INVALID") {
       res.clearCookie(env.SESSION_COOKIE_NAME, { path: "/" });
       res.clearCookie(env.CSRF_COOKIE_NAME, { path: "/" });
@@ -188,7 +149,6 @@ export function createErrorHandler(options: { env: Env; logger: Logger }) {
   };
 }
 
-/** Terminal 404 handler for unmatched routes. */
 export function notFoundHandler() {
   return (req: Request, res: Response): void => {
     const body: ApiError = {

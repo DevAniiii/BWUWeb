@@ -2,7 +2,6 @@ import { forwardRef, type TextareaHTMLAttributes } from "react";
 
 import { cn } from "./lib/cn.js";
 
-/** Multi-line input. `min-h` rather than `rows` so the field matches the grid. */
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
   function Textarea({ className, rows = 4, ...props }, ref) {
     return (

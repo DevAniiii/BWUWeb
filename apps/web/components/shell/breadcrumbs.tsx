@@ -6,23 +6,10 @@ import { ChevronRight } from "lucide-react";
 
 import { breadcrumbsFor } from "@/lib/navigation";
 
-/**
- * Breadcrumb derived from the route.
- *
- * The trail is generated from the pathname rather than passed in as props, so a
- * page cannot forget to describe itself and the labels stay in one place
- * (`lib/navigation.ts`). The final crumb is rendered as text with `aria-current`,
- * not as a link to the page the user is already on.
- */
 export function Breadcrumbs() {
   const pathname = usePathname();
   const crumbs = breadcrumbsFor(pathname);
 
-  /**
-   * The portal root is derived from the path, not hard-coded: a faculty member on
-   * `/faculty/attendance` should see "Teaching" and link back to `/faculty`, not a
-   * "Student portal" that would take them somewhere their role has no data.
-   */
   const portal = pathname.startsWith("/admin")
     ? { label: "Administration", href: "/admin" }
     : pathname.startsWith("/faculty")

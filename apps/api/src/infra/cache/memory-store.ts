@@ -2,22 +2,9 @@ import type { KeyValueStore } from "./store.js";
 
 interface MemoryEntry {
   value: string;
-  /** Epoch milliseconds, or null for no expiry. */
   expiresAt: number | null;
 }
 
-/**
- * In-memory store used for tests and for the documented degraded mode.
- *
- * It is a faithful implementation of the `KeyValueStore` contract — including
- * TTLs, `SET NX` and `GETDEL` — so behaviour verified against Redis is verified
- * against this too. It is explicitly *not* used for sessions in production: an
- * in-process session store would make a multi-replica deployment authenticate a
- * user on one instance and reject them on the next.
- *
- * A periodic sweep removes expired entries so a long-running test process cannot
- * grow without bound.
- */
 export class MemoryStore implements KeyValueStore {
   public readonly kind = "memory" as const;
   public readonly available = true;
@@ -31,7 +18,6 @@ export class MemoryStore implements KeyValueStore {
     const interval = options.sweepIntervalMs ?? 60_000;
     if (interval > 0) {
       this.sweepTimer = setInterval(() => this.sweep(), interval);
-      // Never hold the event loop open just to expire cache entries.
       this.sweepTimer.unref?.();
     }
   }
@@ -45,7 +31,6 @@ export class MemoryStore implements KeyValueStore {
     }
   }
 
-  /** Convenience for tests that assert on cache population. */
   public size(): number {
     return this.entries.size;
   }

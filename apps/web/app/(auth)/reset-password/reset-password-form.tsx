@@ -13,12 +13,6 @@ import { Button, Field, Input } from "@ams/ui";
 import { ApiError } from "@/lib/api/client";
 import { useResetPassword } from "@/lib/query/hooks";
 
-/**
- * Set a new password from a reset link.
- *
- * The token arrives in the query string because that is how a link works. It is sent in
- * the request body and never re-rendered into the page.
- */
 type FormValues = z.input<typeof resetPasswordRequestSchema>;
 
 export function ResetPasswordForm() {

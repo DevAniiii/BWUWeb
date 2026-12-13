@@ -37,20 +37,6 @@ import type {
   SettingsPermissionFields,
 } from "./settings.model.js";
 
-/**
- * Settings and policy resolution.
- *
- * This is the one place that answers "what is the attendance requirement for this
- * course offering?" and "how are internal marks aggregated here?". Everything else
- * — the attendance service, the assessment service, the worker's shortage scan and
- * the student portal — asks this service, which is why a number can never differ
- * between two screens.
- *
- * Resolution walks from the most specific scope outward and stops at the first
- * match. The scope it resolved from is returned alongside the values so the UI can
- * explain *why* a particular requirement applies rather than presenting it as an
- * arbitrary constant.
- */
 
 export interface PolicyResolutionRequest {
   readonly courseOfferingId?: string | null;
@@ -91,27 +77,14 @@ export interface SettingsService {
   upsertAssessmentScheme(input: Record<string, unknown>, actorUserId: string): Promise<unknown>;
   archiveAssessmentScheme(id: string, actorUserId: string, reason: string): Promise<void>;
 
-  /** In-process memo of the settings document, refreshed on write. */
   invalidateLocalCache(): void;
 }
 
-/**
- * Announcements, notifications and cache connectors are injected rather than
- * imported so this service stays testable and so the invalidation blast radius of a
- * settings change is declared in one place.
- */
 export interface SettingsServiceDeps {
   readonly invalidate: (plan: InvalidationPlan) => void;
 }
 
 export function createSettingsService(deps: SettingsServiceDeps): SettingsService {
-  /**
-   * A short in-process memo of the singleton settings document. Settings are read
-   * on nearly every request but change rarely, and reading them from Redis on each
-   * occasion would add a round trip for data that is effectively constant. The memo
-   * is invalidated on write in this process and expires quickly so other replicas
-   * converge without a pub/sub channel.
-   */
   const MEMO_TTL_MS = 5_000;
   let memo: { value: InstitutionalSettingsDto; expiresAt: number } | null = null;
 
@@ -137,8 +110,6 @@ export function createSettingsService(deps: SettingsServiceDeps): SettingsServic
     if (memo && memo.expiresAt > Date.now()) return memo.value;
     const document = await InstitutionalSettingsModel.findOne({ key: "institution" });
     if (!document) {
-      // A missing settings row must not take the application down; the product
-      // ships safe defaults and the seeder/administrator fills in real values.
       const created = await ensureExists("University");
       memo = { value: created, expiresAt: Date.now() + MEMO_TTL_MS };
       return created;
@@ -155,8 +126,6 @@ export function createSettingsService(deps: SettingsServiceDeps): SettingsServic
     const document = await InstitutionalSettingsModel.findOne({ key: "institution" });
     if (!document) throw referentialIntegrity("Institutional settings have not been initialised");
 
-    // Each section is merged field-by-field against the validated current value, so
-    // a partial update cannot drop a sibling field or introduce an unknown key.
     if (patch["institution"]) {
       Object.assign(document.institution, patch["institution"]);
     }
@@ -175,9 +144,6 @@ export function createSettingsService(deps: SettingsServiceDeps): SettingsServic
     document.updatedBy = actorUserId ? new Types.ObjectId(actorUserId) : null;
     document.revision += 1;
 
-    // Re-validate the merged policy objects through the shared schemas. The schema
-    // is the contract, so an administrator cannot persist a state the API would
-    // reject on read.
     sessionSecuritySchema.parse(toPlain(document.security));
     retentionSchema.parse(toPlain(document.retention));
 
@@ -187,11 +153,6 @@ export function createSettingsService(deps: SettingsServiceDeps): SettingsServic
     return serialiseSettings(document);
   }
 
-  /**
-   * Resolution order is offering → programme → institution. A row whose scope
-   * reference does not match is skipped rather than treated as a hit, which is what
-   * makes the cascade work when an offering has no override.
-   */
   async function resolveAttendancePolicy(request: PolicyResolutionRequest) {
     const candidates: Array<{ scope: PolicyScope; ref: string | null }> = [
       { scope: "course_offering", ref: request.courseOfferingId ?? null },
@@ -211,8 +172,6 @@ export function createSettingsService(deps: SettingsServiceDeps): SettingsServic
             };
       const row = await AttendancePolicyModel.findOne(query).lean();
       if (row) {
-        // Parse through the shared schema so a document written by an older version
-        // is normalised (and rejected if it is genuinely invalid) before use.
         const policy = attendancePolicySchema.parse(row.policy);
         return { policy, source: candidate.scope, policyId: String(row._id) };
       }
@@ -297,8 +256,6 @@ export function createSettingsService(deps: SettingsServiceDeps): SettingsServic
     document.revision += 1;
     await document.save();
     invalidateLocalCache();
-    // A permission change alters what every session may do, so every cached payload
-    // whose content depends on authorisation is discarded wholesale.
     deps.invalidate({ groups: ["settings", "dashboards", "users"] });
   }
 
@@ -399,7 +356,6 @@ export function serialiseSettings(document: {
   };
 }
 
-/** Mongoose subdocument → plain object without the `_id` that Mongoose adds. */
 function toPlain(value: unknown): Record<string, unknown> {
   if (value === null || value === undefined) return {};
   const candidate = value as { toObject?: () => Record<string, unknown> };

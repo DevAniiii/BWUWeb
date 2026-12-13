@@ -6,19 +6,6 @@ import { DEFAULT_ASSESSMENT_SCHEME, type Permission } from "@ams/contracts";
 import type { AuditService } from "../audit/audit.service.js";
 import type { Deps } from "../module-deps.js";
 
-/**
- * Service tests for the assessments module.
- *
- * The models are mocked, so these tests describe the *decisions* the service makes
- * — which rows are written, which are rejected, what a student may see — rather than
- * MongoDB behaviour. The database-level guarantees (the unique
- * `{ assessmentId, studentUserId }` index, transactional atomicity) are exercised
- * by the integration suite against a real replica set.
- *
- * The frozen sibling modules (`courses`, `assignments`, `enrolments`, `users`) are
- * mocked as well: this module must be testable without the rest of the application
- * compiled, which is the whole point of the `Deps` composition contract.
- */
 
 vi.mock("../courses/course-offering.model.js", () => ({
   CourseOfferingModel: { findOne: vi.fn(), find: vi.fn(), countDocuments: vi.fn() },
@@ -77,7 +64,6 @@ import { AssessmentResultModel } from "./assessment-result.model.js";
 import { AssessmentRevisionModel } from "./assessment-revision.model.js";
 import { createAssessmentsService } from "./assessments.service.js";
 
-// ————————————————————————————— Fixtures —————————————————————————————
 
 const OFFERING = "64b000000000000000000001";
 const ASSESSMENT = "64b000000000000000000002";
@@ -118,7 +104,6 @@ function principal(overrides: Partial<{ userId: string; primaryRole: string; per
   };
 }
 
-/** A thenable-lite stand-in for a Mongoose query with the chains this service uses. */
 function query<T>(result: T) {
   const q: Record<string, unknown> = {
     lean: vi.fn(async () => result),
@@ -184,8 +169,6 @@ function makeDeps(overrides: Record<string, unknown> = {}): Deps {
       CACHE_DASHBOARD_FACULTY_TTL_SECONDS: 120,
     },
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), child: vi.fn() },
-    // `supportsTransactions: false` makes `withTransaction` run the work function
-    // directly with a null session, which is what a unit test wants.
     mongo: { supportsTransactions: false },
     cache: {
       getOrLoad: vi.fn(
@@ -260,7 +243,6 @@ beforeEach(() => {
   (AssessmentRevisionModel.insertMany as Mock).mockResolvedValue([]);
 });
 
-// ————————————————————————————— 1. not_graded is never scored —————————————————————————————
 
 describe("saveResults", () => {
   it("never writes a mark for a not_graded row and rejects a mark supplied with a non-graded status", async () => {
@@ -279,8 +261,6 @@ describe("saveResults", () => {
         mode: "draft",
         records: [
           { studentUserId: STUDENT_1, status: "not_graded", marks: null },
-          // A mark attached to a decided status is the failure mode that would turn
-          // "not graded" into a silent zero if it were accepted.
           { studentUserId: STUDENT_2, status: "absent", marks: 5 },
         ],
       },
@@ -299,7 +279,6 @@ describe("saveResults", () => {
     ]);
   });
 
-  // ————————————————————————————— 2. Partial-batch semantics —————————————————————————————
 
   it("collects per-row rejections instead of failing the batch and reports saved/unchanged", async () => {
     const service = createAssessmentsService(makeDeps());
@@ -309,7 +288,6 @@ describe("saveResults", () => {
         { _id: "64b00000000000000000000e", studentUserId: STUDENT_2, courseOfferingId: OFFERING },
       ]),
     );
-    // Student 2 already holds exactly the submitted value, so the row is unchanged.
     (AssessmentResultModel.find as Mock).mockImplementation(() =>
       query([
         {
@@ -343,13 +321,11 @@ describe("saveResults", () => {
     expect(result.unchanged).toBe(1);
     expect(result.rejected).toHaveLength(1);
     expect(result.rejected[0]).toMatchObject({ studentUserId: STUDENT_3, code: "NOT_ENROLLED" });
-    // The valid rows were still written: one bad row never discards the batch.
     const operations = (AssessmentResultModel.bulkWrite as Mock).mock.calls[0][0] as unknown[];
     expect(operations).toHaveLength(1);
   });
 });
 
-// ————————————————————————————— 3. Published maximum is frozen —————————————————————————————
 
 describe("updateAssessment", () => {
   it("refuses to change the maximum marks of a published assessment", async () => {
@@ -366,7 +342,6 @@ describe("updateAssessment", () => {
   });
 });
 
-// ————————————————————————————— 4. Draft never leaks —————————————————————————————
 
 describe("studentView", () => {
   it("excludes results belonging to a non-published assessment even when the row carries publishedAt", async () => {
@@ -386,8 +361,6 @@ describe("studentView", () => {
       ]),
     );
     (CourseOfferingModel.find as Mock).mockImplementation(() => query([offeringDocument()]));
-    // The definition query is deliberately leaky here to prove the service filters
-    // on `state` itself rather than trusting the query result.
     (AssessmentDefinitionModel.find as Mock).mockImplementation(() =>
       query([
         definitionDocument({
@@ -423,7 +396,6 @@ describe("studentView", () => {
           status: "graded",
           marks: 18,
           countsTowardsTotal: true,
-          // A stale publication stamp from before the withdrawal: not sufficient.
           publishedAt: new Date("2026-01-15T00:00:00.000Z"),
           version: 1,
           revisionCount: 0,
@@ -446,7 +418,6 @@ describe("studentView", () => {
   });
 });
 
-// ————————————————————————————— 5. Publish confirmation —————————————————————————————
 
 describe("publish", () => {
   it("refuses an incomplete grid without acknowledgement and succeeds with it", async () => {
@@ -461,7 +432,6 @@ describe("publish", () => {
         return { acknowledged: true };
       },
     );
-    // One row explicitly not graded, and one enrolled student with no row at all.
     (AssessmentResultModel.aggregate as Mock).mockResolvedValue([{ _id: null, total: 2, notGraded: 1 }]);
     (EnrolmentModel.countDocuments as Mock).mockResolvedValue(3);
     (AssessmentResultModel.find as Mock).mockImplementation(() =>
@@ -493,7 +463,6 @@ describe("publish", () => {
   });
 });
 
-// ————————————————————————————— 6. Corrections keep history —————————————————————————————
 
 describe("correctResult", () => {
   it("appends a revision with the previous and new values and increments revisionCount", async () => {
@@ -528,12 +497,6 @@ describe("correctResult", () => {
     );
 
     const revision = (AssessmentRevisionModel.create as Mock).mock.calls[0][0][0];
-    /**
-     * The identifiers are compared in their stored form. The service converts them to
-     * real `ObjectId` values before the write — which is the correct behaviour, because
-     * a stored reference must be an ObjectId — so the assertion normalises rather than
-     * comparing an ObjectId with the fixture's string.
-     */
     expect(String(revision.resultId)).toBe(String(existing._id));
     expect(revision).toMatchObject({
       previousStatus: "graded",
@@ -553,7 +516,6 @@ describe("correctResult", () => {
   });
 });
 
-// ————————————————————————————— 7. Scheme resolution order —————————————————————————————
 
 describe("resolveScheme", () => {
   it("prefers the offering override over the programme/institution scheme", async () => {
@@ -587,7 +549,6 @@ describe("resolveScheme", () => {
     expect(resolved.fromOfferingOverride).toBe(true);
     expect(resolved.scheme.components[0]?.weightagePercent).toBe(25);
     expect(resolved.scheme.components[0]?.defaultMaxMarks).toBe(25);
-    // The programme/institution lookup must not even be consulted.
     expect(deps.settings.resolveAssessmentScheme).not.toHaveBeenCalled();
   });
 

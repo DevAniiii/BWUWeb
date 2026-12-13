@@ -45,20 +45,6 @@ import {
 } from "./courses.serialiser.js";
 import type { AuthenticatedPrincipal } from "../../types/express.js";
 
-/**
- * Course catalogue and course-offering service.
- *
- * The split between a course definition and an offering is the design's load-bearing
- * decision, and this service is where it is enforced: an offering is created by
- * *deriving* its programme, batch and department from the section and the course,
- * never from the request. A client that could set those fields could enrol students
- * of one programme into another programme's subject.
- *
- * Two reads are deliberately aggregation-based rather than populate-based:
- * instructors and rosters. Both are list reads that would otherwise issue one query
- * per row, which is the difference between a faculty dashboard that loads and one
- * that times out in a large term.
- */
 
 export type CreateCourseInput = z.infer<typeof createCourseRequestSchema>;
 export type UpdateCourseInput = z.infer<typeof updateCourseRequestSchema>;
@@ -109,19 +95,7 @@ export interface CoursesService {
   isActiveInstructor(offeringId: string, userId: string): Promise<boolean>;
 }
 
-// ————————————————————————— Pure helpers —————————————————————————
 
-/**
- * Resolves the assessment scheme that governs one offering.
- *
- * Precedence is offering → programme → institution, and the offering's embedded
- * override always wins because it is the most specific statement of intent and is
- * stored point-in-time (editing a scheme row later must not silently reinterpret
- * marks that were already published under the override).
- *
- * Exported as a standalone function so the precedence rule can be unit tested
- * without a database: it is pure apart from the injected settings dependency.
- */
 export async function resolveEffectiveSchemeForOffering(
   deps: Pick<Deps, "settings">,
   offering: {
@@ -145,7 +119,6 @@ export async function resolveEffectiveSchemeForOffering(
   });
 }
 
-/** Rank used to sort instructors "most senior first" inside one offering. */
 const ROLE_RANK: Record<string, number> = { primary: 0, co_faculty: 1 };
 
 interface FacultyProfileLite {
@@ -157,14 +130,6 @@ interface FacultyProfileLite {
   readonly fullName?: string;
 }
 
-/**
- * Loads an active faculty profile by user id.
- *
- * The `faculty_profiles` collection is read directly rather than through a model
- * because it is owned by the users module, which composes its own schema; this
- * service only needs three fields and must not create a second registration of the
- * same Mongoose model.
- */
 export async function loadActiveFacultyProfile(
   deps: Deps,
   facultyUserId: string,
@@ -196,13 +161,10 @@ export function createCoursesService(deps: Deps): CoursesService {
     };
   }
 
-  // ————————————————————————— Courses —————————————————————————
 
   async function offeringCounts(courseIds: readonly unknown[]): Promise<Map<string, number>> {
     const counts = new Map<string, number>();
     if (courseIds.length === 0) return counts;
-    // One grouping query for the whole page instead of one count per row. Served by
-    // the `{ courseId: 1, termId: -1 }` index on `course_offerings` (prefix match).
     const rows = await CourseOfferingModel.aggregate<{ _id: Types.ObjectId; count: number }>([
       { $match: { courseId: { $in: courseIds }, status: "active" } },
       { $group: { _id: "$courseId", count: { $sum: 1 } } },
@@ -217,7 +179,6 @@ export function createCoursesService(deps: Deps): CoursesService {
     if (query.courseType) filter["courseType"] = query.courseType;
     if (query.status) filter["status"] = query.status;
     if (query.search) {
-      // Served by the `course_text` index (`{ title: 'text', code: 'text' }`).
       filter["$text"] = { $search: normaliseSearchTerm(query.search) };
     }
 
@@ -296,14 +257,6 @@ export function createCoursesService(deps: Deps): CoursesService {
     return getCourse(createdId);
   }
 
-  /**
-   * Partial course update.
-   *
-   * Only keys present in `input` are written. The route validates with a variant of
-   * the contract schema that drops `courseType`'s `.default('theory')`, because
-   * Zod's `.partial()` keeps field defaults and a PATCH that omitted the type would
-   * otherwise silently re-type a practical course as theory.
-   */
   async function updateCourse(
     id: string,
     input: UpdateCourseInput,
@@ -364,8 +317,6 @@ export function createCoursesService(deps: Deps): CoursesService {
     const before = await CourseModel.findById(id).lean();
     if (!before) throw notFound("Course", id);
 
-    // A course that is still taught cannot be archived: its offerings, and the
-    // attendance and marks behind them, would be orphaned.
     const activeOfferings = await CourseOfferingModel.countDocuments({ courseId: before._id, status: "active" });
     if (activeOfferings > 0) {
       throw referentialIntegrity(
@@ -396,16 +347,7 @@ export function createCoursesService(deps: Deps): CoursesService {
     return getCourse(id);
   }
 
-  // ————————————————————————— Offerings —————————————————————————
 
-  /**
-   * Instructors for a set of offerings in ONE aggregation.
-   *
-   * `faculty_assignments` is joined to `faculty_profiles` (for the employee record)
-   * and `users` (for the account), preserving every assignment that has no profile
-   * so a half-provisioned account is still visible rather than silently dropped.
-   * Served by `{ courseOfferingId: 1, isActive: 1 }`.
-   */
   async function loadInstructors(offeringIds: readonly string[]): Promise<Map<string, OfferingInstructor[]>> {
     const grouped = new Map<string, OfferingInstructor[]>();
     if (offeringIds.length === 0) return grouped;
@@ -477,8 +419,6 @@ export function createCoursesService(deps: Deps): CoursesService {
   }
 
   async function loadOffering(id: string): Promise<CourseOfferingDto> {
-    // Refs are resolved with `populate`, which issues one query per path for the
-    // whole page rather than one per document.
     const doc = await CourseOfferingModel.find({ _id: new Types.ObjectId(id) })
       .populate("courseId", "code title")
       .populate("termId", "code name")
@@ -496,9 +436,7 @@ export function createCoursesService(deps: Deps): CoursesService {
     );
   }
 
-  /** Offering identifiers the given faculty member is actively assigned to. */
   async function offeringIdsForFaculty(userId: string): Promise<Types.ObjectId[]> {
-    // Served by `{ facultyUserId: 1, isActive: 1 }`.
     const rows = await FacultyAssignmentModel.find({
       facultyUserId: new Types.ObjectId(userId),
       isActive: true,
@@ -519,12 +457,6 @@ export function createCoursesService(deps: Deps): CoursesService {
     if (query.courseId) filter["courseId"] = new Types.ObjectId(query.courseId);
     if (query.status) filter["status"] = query.status;
 
-    /**
-     * `mine` is a scope rule, not a hint: it is intersected with (never replaced by)
-     * any explicit faculty filter, so a caller cannot use `mine=false` plus a
-     * faculty id to read another instructor's offerings where `offering:read` is
-     * present but scope is limited.
-     */
     const scopeSets: Types.ObjectId[][] = [];
     if (query.mine) scopeSets.push(await offeringIdsForFaculty(principal.userId));
     if (query.facultyUserId) scopeSets.push(await offeringIdsForFaculty(query.facultyUserId));
@@ -544,7 +476,6 @@ export function createCoursesService(deps: Deps): CoursesService {
     const skip = (query.page - 1) * query.pageSize;
 
     const [docs, total] = await Promise.all([
-      // Served by `{ termId: 1, status: 1, createdAt: -1 }` for the default list.
       CourseOfferingModel.find(filter)
         .sort(sort)
         .skip(skip)
@@ -610,8 +541,6 @@ export function createCoursesService(deps: Deps): CoursesService {
           courseId: new Types.ObjectId(input.courseId),
           termId: new Types.ObjectId(input.termId),
           sectionId: new Types.ObjectId(input.sectionId),
-          // Derived server-side from the section and the course; the client never
-          // supplies these, so an offering cannot be pointed at another programme.
           programmeId: section.programmeId,
           batchId: section.batchId,
           departmentId: course.departmentId,
@@ -642,9 +571,6 @@ export function createCoursesService(deps: Deps): CoursesService {
 
         const createdOid = created._id as Types.ObjectId;
 
-        // Inline instructor assignment. Roles are unique within the request (the
-        // contract refines that), and the offering is new so no active holder can
-        // exist yet; the partial unique index is still the final guard.
         const seenRoles = new Set<string>();
         for (const entry of input.facultyAssignments ?? []) {
           if (seenRoles.has(entry.role)) {
@@ -769,8 +695,6 @@ export function createCoursesService(deps: Deps): CoursesService {
     const before = await CourseOfferingModel.findById(id).lean();
     if (!before) throw notFound("Course offering", id);
 
-    // Archiving with a live roster would strand attendance and marks for students
-    // who are still notionally taking the subject. Drop them explicitly first.
     const activeEnrolments = await mongo.connection
       .collection(COLLECTIONS.enrolments)
       .countDocuments({ courseOfferingId: before._id, status: "active" });
@@ -802,10 +726,8 @@ export function createCoursesService(deps: Deps): CoursesService {
     return loadOffering(id);
   }
 
-  // ————————————————————————— Roster —————————————————————————
 
   async function isActiveInstructor(offeringId: string, userId: string): Promise<boolean> {
-    // Served by `{ courseOfferingId: 1, isActive: 1 }`.
     const exists = await FacultyAssignmentModel.exists({
       courseOfferingId: new Types.ObjectId(offeringId),
       facultyUserId: new Types.ObjectId(userId),
@@ -820,15 +742,6 @@ export function createCoursesService(deps: Deps): CoursesService {
     readonly total: number;
   }
 
-  /**
-   * Builds the roster for one offering.
-   *
-   * One aggregation joins `student_profiles` (identity, roll number) and `sections`
-   * (section label), filtered by the `{ courseOfferingId: 1, status: 1 }` index on
-   * `enrolments` — the index that makes this the cheapest read in the product.
-   * Sorting happens in the database so the client never re-sorts a page it cannot
-   * see in full.
-   */
   async function buildRoster(
     offering: CourseOfferingDto,
     offeringId: string,
@@ -884,8 +797,6 @@ export function createCoursesService(deps: Deps): CoursesService {
           rollNumber: "$student.rollNumber",
         },
       },
-      // Stable human ordering: roll number inside the section, then the
-      // institutional enrolment number as a tie-breaker for un-numbered students.
       { $sort: { rollNumber: 1, enrollmentNumber: 1 } },
     );
 
@@ -905,9 +816,6 @@ export function createCoursesService(deps: Deps): CoursesService {
       rollNumber: typeof row.rollNumber === "string" ? row.rollNumber : null,
     }));
 
-    // The roster returns the six fields its consumers render, not the full
-    // offering DTO: a roster response is fetched on every marks and attendance
-    // screen, and shipping the whole offering graph would be over-fetching.
     const rosterOffering: OfferingRoster["offering"] = {
       id: offering.id,
       courseCode: offering.course?.code ?? "",
@@ -927,12 +835,6 @@ export function createCoursesService(deps: Deps): CoursesService {
   ): Promise<OfferingRoster> {
     const offering = await loadOffering(offeringId);
 
-    /**
-     * Resource-scope check, deliberately separate from the route's permission
-     * check. Holding `offering:read` does not entitle a caller to any roster;
-     * holding `attendance:read:any` and being an administrator does, because that
-     * is the registrar/invigilator case.
-     */
     const assigned = await isActiveInstructor(offeringId, principal.userId);
     const isAdministrator =
       principal.primaryRole === "admin" || principal.roles.includes("admin");
@@ -945,8 +847,6 @@ export function createCoursesService(deps: Deps): CoursesService {
       {
         group: CACHE_GROUPS.users,
         domain: userDomains.roster(offeringId),
-        // The query shape is part of the key: a cached full roster must never be
-        // served for a filtered or dropped-inclusive request.
         parts: [query.includeDropped, query.search ?? ""],
       },
       {
@@ -955,8 +855,6 @@ export function createCoursesService(deps: Deps): CoursesService {
       },
     );
 
-    // `generatedAt` is deliberately outside the cached value: the roster's content
-    // may be a minute old, but the response says when it was actually served.
     return { ...cached.value, generatedAt: new Date().toISOString() };
   }
 

@@ -19,14 +19,6 @@ import {
 
 import { useLogout } from "@/lib/query/hooks";
 
-/**
- * Account menu.
- *
- * The identity block is text, not a decorative avatar treatment: the name, the
- * institutional identifier and the role are the three things a shared-computer
- * user needs to confirm before acting. There is no avatar ring and no colour —
- * the accent stays reserved for navigation and primary actions.
- */
 export function UserMenu({ user }: { readonly user: SessionUserDto }) {
   const logout = useLogout();
   const [open, setOpen] = useState(false);
@@ -73,7 +65,6 @@ export function UserMenu({ user }: { readonly user: SessionUserDto }) {
         <DropdownMenuItem
           disabled={logout.isPending}
           onSelect={(event) => {
-            // Radix closes the menu on select; the mutation must survive the close.
             event.preventDefault();
             logout.mutate(undefined, {
               onError: (error) => {

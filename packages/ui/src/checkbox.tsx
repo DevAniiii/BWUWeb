@@ -6,13 +6,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "reac
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Checkbox.
- *
- * `indeterminate` is a first-class state rather than a styling variant, because
- * the tables use it for "some rows selected" and a checkbox that cannot express
- * that forces callers to fake it with a different widget.
- */
 export const Checkbox = forwardRef<
   ElementRef<typeof CheckboxPrimitive.Root>,
   ComponentPropsWithoutRef<typeof CheckboxPrimitive.Root>

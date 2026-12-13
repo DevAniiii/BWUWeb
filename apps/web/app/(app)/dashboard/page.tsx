@@ -25,27 +25,6 @@ import { useStudentDashboard } from "@/lib/query/hooks";
 import { formatDate, formatMark, formatPercentage } from "@/lib/format";
 import { QueryErrorState } from "@/components/states/query-error";
 
-/**
- * The student dashboard.
- *
- * ## What is on it, and what is deliberately not
- *
- * The brief asks for term context, overall attendance, attended and conducted totals,
- * the subjects below the requirement, recently published results, a subject-wise
- * overview and recent announcements. That is the whole page. There is no "welcome back"
- * banner, no streak counter, no progress ring and no decorative chart, because none of
- * them answers a question a student has.
- *
- * ## Three rendering rules that carry the product's integrity
- *
- * 1. **A null percentage is `—`, never `0%`.** `null` means no class has been conducted
- *    yet, which is materially different from having attended none.
- * 2. **A provisional internal total is labelled provisional.** When a component is
- *    incomplete, the figure shown is an upper bound and says so.
- * 3. **The shortage list appears only when there is a shortage**, and it states how many
- *    consecutive classes would restore eligibility. A student who is fine should not see
- *    a red panel, and one who is short should not have to work out the arithmetic.
- */
 
 export default function StudentDashboardPage() {
   const dashboard = useStudentDashboard();
@@ -102,13 +81,6 @@ function ContextLine({ data }: { readonly data: StudentDashboard }) {
   return <span>{parts.join(" · ")}</span>;
 }
 
-/**
- * The overall figure.
- *
- * Rendered as a large monospace number with attended/conducted beneath it, rather than
- * as a card with an icon. The number is the point; the arithmetic behind it is the
- * context that makes it trustworthy.
- */
 function AttendanceSummary({ data }: { readonly data: StudentDashboard }) {
   const attendance = data.attendance;
 
@@ -142,8 +114,6 @@ function AttendanceSummary({ data }: { readonly data: StudentDashboard }) {
                 short ? "text-[var(--status-short)]" : "text-foreground",
               )}
             >
-              {/* `null` is impossible here because attendance is non-null, but the
-                  percentage can still be null when nothing has been conducted. */}
               {formatPercentage(attendance.percentage)}
             </span>
             <span className="text-[13px] text-muted-foreground">
@@ -184,13 +154,6 @@ function AttendanceSummary({ data }: { readonly data: StudentDashboard }) {
   );
 }
 
-/**
- * Present / late / excused / absent.
- *
- * Kept as a line of labelled figures rather than a bar or a donut: four numbers that
- * sum to the conducted count are easier to check against each other than four arc
- * segments, and a student comparing them is doing exactly that.
- */
 function AttendanceBreakdown({
   attendance,
 }: {
@@ -217,12 +180,6 @@ function AttendanceBreakdown({
   );
 }
 
-/**
- * The shortage panel.
- *
- * It exists only when at least one subject is below the requirement, so a student who
- * is fine never sees it. The wording states the action, not just the problem.
- */
 function ShortfallPanel({ data }: { readonly data: StudentDashboard }) {
   return (
     <section
@@ -295,14 +252,6 @@ function ShortfallPanel({ data }: { readonly data: StudentDashboard }) {
   );
 }
 
-/**
- * The subject overview.
- *
- * The columns are exactly the ones a student needs to answer "am I safe in this
- * subject?" — conducted, attended, percentage, standing — plus the internal total where
- * one is configured. The percentage cell is monospaced so the decimal points line up and
- * a column can be scanned rather than read.
- */
 function SubjectsTable({ subjects }: { readonly subjects: readonly StudentDashboardSubject[] }) {
   return (
     <section aria-labelledby="subjects-heading">
@@ -394,7 +343,6 @@ function SubjectsTable({ subjects }: { readonly subjects: readonly StudentDashbo
   );
 }
 
-/** Recently published results, newest first. */
 function RecentResults({ data }: { readonly data: StudentDashboard }) {
   return (
     <section aria-labelledby="recent-results-heading" className="min-w-0">
@@ -502,13 +450,6 @@ function AnnouncementsFeed({ data }: { readonly data: StudentDashboard }) {
   );
 }
 
-/**
- * The loading skeleton.
- *
- * Shaped like the content — a wide summary block, a table, two columns — so the page does
- * not visibly reflow when the data arrives. A centred spinner tells the user nothing
- * about what is coming.
- */
 function DashboardSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">

@@ -59,8 +59,6 @@ describe("applyPolicy", () => {
   });
 
   it("excludes cancelled sessions from every calculation", () => {
-    // Cancelled classes are represented at the session level; the tally only
-    // receives them so they can be reported, never counted.
     const result = applyPolicy(tally({ present: 4, cancelled: 9 }), policy());
     expect(result.conducted).toBe(4);
   });
@@ -90,8 +88,6 @@ describe("attendancePercentage", () => {
 
 describe("attendanceRecovery", () => {
   it("reports how many consecutive classes are required to reach the threshold", () => {
-    // 60 attended of 100 conducted = 60%. To reach 75%, n must satisfy
-    // (60 + n) / (100 + n) >= 0.75  →  n >= 60.
     const recovery = attendanceRecovery(tally({ present: 60, absent: 40 }), policy());
     expect(recovery.classesNeededToRecover).toBe(60);
     expect(recovery.isRecoverable).toBe(true);
@@ -105,7 +101,6 @@ describe("attendanceRecovery", () => {
   });
 
   it("reports how many further absences the student can absorb", () => {
-    // 80/100 with a 75% requirement: m <= (80 - 75) / 0.75 = 6.67 → 6 classes.
     const recovery = attendanceRecovery(tally({ present: 80, absent: 20 }), policy());
     expect(recovery.classesCanStillMiss).toBe(6);
   });
@@ -115,7 +110,6 @@ describe("attendanceRecovery", () => {
     const needed = recovery.classesNeededToRecover ?? 0;
     const after = (60 + needed) / (100 + needed);
     expect(after).toBeGreaterThanOrEqual(0.75);
-    // One class fewer must still be short, otherwise the estimate is not minimal.
     const before = (60 + needed - 1) / (100 + needed - 1);
     expect(before).toBeLessThan(0.75);
   });
@@ -165,7 +159,6 @@ describe("attendanceRecovery", () => {
 describe("attendanceStanding", () => {
   it("distinguishes short, warning and sufficient", () => {
     expect(attendanceStanding(tally({ present: 50, absent: 50 }), policy())).toBe("short");
-    // 77% is above the 75% requirement but inside the 5-point warning margin.
     expect(attendanceStanding(tally({ present: 77, absent: 23 }), policy())).toBe("warning");
     expect(attendanceStanding(tally({ present: 95, absent: 5 }), policy())).toBe("sufficient");
   });

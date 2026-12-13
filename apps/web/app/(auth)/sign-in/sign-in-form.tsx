@@ -9,43 +9,13 @@ import { useForm } from "react-hook-form";
 import { loginRequestSchema, type LoginRequest } from "@ams/contracts";
 import type { z } from "zod";
 
-/** The form owns the *input* shape; the submit handler receives the parsed output. */
 type LoginFormValues = z.input<typeof loginRequestSchema>;
 import { Button, Field, Input } from "@ams/ui";
 
 import { ApiError } from "@/lib/api/client";
 import { useLogin } from "@/lib/query/hooks";
 
-/**
- * Sign-in.
- *
- * ## Why this page has no marketing panel
- *
- * It is the front door of an institutional system that a student opens to check
- * whether they are about to lose eligibility. A hero image and a value proposition
- * would be in the way. The page is a narrow form on a neutral background with the
- * institution's name above it — the same restraint a payroll portal or a bank's
- * business banking login applies, for the same reason.
- *
- * ## Error handling is the interesting part
- *
- * `INVALID_CREDENTIALS` is deliberately vague — the API returns the same message for
- * "no such account" and "wrong password", and this page must not defeat that by
- * distinguishing them in the UI. But the *other* failures are actionable and are
- * handled individually:
- *
- *  - `ACCOUNT_LOCKED` carries `retryAfterSeconds`, so the user is told how long to wait
- *    instead of retrying into a longer lockout.
- *  - `ACCOUNT_SUSPENDED` and `ACCOUNT_NOT_ACTIVE` explain that the credentials may be
- *    correct but the account cannot sign in, and what to do about it.
- *  - `RATE_LIMITED` shows the same countdown, because the honest answer is "wait".
- *
- * Field-level errors from the API (`error.issues`) are mapped back onto the controls
- * rather than shown as a banner, so a validation failure points at the field that
- * caused it.
- */
 
-/** Unwraps a thrown value into the pieces this page branches on. */
 function describeFailure(error: unknown): {
   message: string;
   fieldErrors: Partial<Record<"identifier" | "password", string>>;
@@ -55,8 +25,6 @@ function describeFailure(error: unknown): {
     const retryAfter = error.details["retryAfterSeconds"];
     const fieldErrors: Partial<Record<"identifier" | "password", string>> = {};
     for (const issue of error.issues) {
-      // The API reports the field by its request-body path; only the two fields this
-      // form owns can be mapped, and anything else is left to the banner.
       if (issue.path === "identifier" || issue.path === "password") {
         fieldErrors[issue.path] = issue.message;
       }
@@ -80,11 +48,6 @@ export function SignInForm() {
   const login = useLogin();
   const [failure, setFailure] = useState<ReturnType<typeof describeFailure> | null>(null);
 
-  /**
-   * The intended destination, preserved by the shell when a session expires mid-work.
-   * Only an app-relative path is honoured — an absolute URL here would be an
-   * open-redirect, and `startsWith("/")` plus a `//` check is what prevents it.
-   */
   const rawNext = searchParams.get("next");
   const destination = rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard";
 
@@ -99,8 +62,6 @@ export function SignInForm() {
     try {
       const session = await login.mutateAsync(values);
       form.reset();
-      // The role decides which portal the account lands in. Sending an administrator to
-      // the student dashboard would look like a permissions failure.
       const target =
         rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//")
           ? destination
@@ -136,13 +97,6 @@ export function SignInForm() {
           </p>
         </header>
 
-        {/*
-          `method="post"` is a deliberate fallback. If JavaScript fails to load or
-          hydration breaks, the browser performs a native submit — and with the default
-          GET that puts the password in the query string, where it is written to browser
-          history, reverse-proxy logs and any Referer header. POSTing to the same URL
-          keeps the credential in the request body, which is not logged by default.
-        */}
         <form
           method="post"
           action="/sign-in"
@@ -161,8 +115,6 @@ export function SignInForm() {
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              // Autofocus is appropriate here: the page exists only to take this input,
-              // and it is reachable without a pointer.
               autoFocus
               aria-invalid={Boolean(form.formState.errors.identifier) || undefined}
               {...form.register("identifier")}
@@ -202,8 +154,6 @@ export function SignInForm() {
 
           {failure ? (
             <p
-              // Announced to assistive technology the moment it appears, because the
-              // submit button does not move focus on failure.
               role="alert"
               aria-live="assertive"
               className="rounded-[4px] border border-[var(--status-short)]/35 bg-[var(--status-short)]/8 px-3 py-2 text-[13px] leading-relaxed text-foreground"

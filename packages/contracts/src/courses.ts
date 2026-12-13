@@ -9,25 +9,7 @@ import { booleanQueryParamSchema, instantSchema, listQuerySchema, objectIdSchema
 import { namedRefOptionalSchema, timestampsSchema, userRefSchema } from "./common/dto.js";
 import { assessmentSchemeSchema } from "./settings.js";
 
-/**
- * Course, offering, faculty-assignment and enrolment contracts.
- *
- * The central modelling decision is the split between a **course definition** and
- * a **course offering**:
- *
- *   Course definition  — "CSE201 Data Structures", 4 credits, reusable forever.
- *   Course offering    — "CSE201 for B.Tech CSE 2023, Section A, Odd 2025",
- *                        taught by a specific faculty member to a specific roster.
- *
- * Attendance sessions, assessment definitions and results all reference the
- * *offering*. That is what makes it possible to teach the same subject to four
- * sections in the same term with different instructors, different rosters and
- * independent marks, while still reporting the subject identically on every
- * student's records. Storing marks against the course definition instead would
- * make that impossible without a schema change.
- */
 
-// ————————————————————————————— Course definition —————————————————————————————
 
 export const COURSE_TYPES = ["theory", "practical", "project", "tutorial"] as const;
 export const courseTypeSchema = z.enum(COURSE_TYPES);
@@ -40,7 +22,6 @@ export const courseDtoSchema = z.object({
   department: namedRefOptionalSchema,
   credits: z.number().min(0).max(30),
   courseType: courseTypeSchema,
-  /** Aggregate teaching hours per term, used for timetable planning only. */
   contactHoursPerWeek: z.number().min(0).max(40).nullable(),
   status: recordStatusSchema,
   offeringCount: z.number().int().min(0),
@@ -60,12 +41,7 @@ export const createCourseRequestSchema = z.object({
 });
 export const updateCourseRequestSchema = createCourseRequestSchema.partial();
 
-// ————————————————————————————— Course offering —————————————————————————————
 
-/**
- * How a student is expected to attend. Recorded on the offering because the same
- * subject may be taught as a lecture to one section and a lab to another.
- */
 export const offeringModeSchema = z.enum(["lecture", "lab", "tutorial", "project"]);
 export type OfferingMode = z.infer<typeof offeringModeSchema>;
 
@@ -80,7 +56,6 @@ export const courseOfferingDtoSchema = z.object({
   batch: namedRefOptionalSchema,
   programme: namedRefOptionalSchema,
   department: namedRefOptionalSchema,
-  /** Faculty currently assigned, most senior first. */
   instructors: z.array(
     z.object({
       assignmentId: objectIdSchema,
@@ -90,7 +65,6 @@ export const courseOfferingDtoSchema = z.object({
     }),
   ),
   enrolledCount: z.number().int().min(0),
-  /** Offering-level override of the institutional assessment scheme, if any. */
   assessmentSchemeOverride: assessmentSchemeSchema.nullable(),
   attendancePolicyOverrideId: objectIdSchema.nullable(),
   status: recordStatusSchema,
@@ -108,7 +82,6 @@ export const createCourseOfferingRequestSchema = z
     credits: z.coerce.number().min(0).max(30).optional(),
     assessmentSchemeOverride: assessmentSchemeSchema.nullable().optional(),
     attendancePolicyOverrideId: objectIdSchema.nullable().optional(),
-    /** Optional convenience: assign instructors in the same request. */
     facultyAssignments: z
       .array(
         z.object({
@@ -158,12 +131,10 @@ export const listCourseOfferingsQuerySchema = listQuerySchema.extend({
   courseId: objectIdSchema.optional(),
   facultyUserId: objectIdSchema.optional(),
   status: recordStatusSchema.optional(),
-  /** Restrict to offerings the caller is personally assigned to teach. */
   mine: booleanQueryParamSchema.default(false),
 });
 export type ListCourseOfferingsQuery = z.infer<typeof listCourseOfferingsQuerySchema>;
 
-// ————————————————————————————— Faculty assignment —————————————————————————————
 
 export const facultyAssignmentDtoSchema = z.object({
   id: objectIdSchema,
@@ -188,7 +159,6 @@ export const createFacultyAssignmentRequestSchema = z.object({
   courseOfferingId: objectIdSchema,
   facultyUserId: objectIdSchema,
   role: facultyAssignmentRoleSchema.default("primary"),
-  /** Replaces an existing holder of the same role after confirmation. */
   replaceExisting: z.boolean().default(false),
 });
 export type CreateFacultyAssignmentRequest = z.infer<typeof createFacultyAssignmentRequestSchema>;
@@ -209,7 +179,6 @@ export const listFacultyAssignmentsQuerySchema = listQuerySchema.extend({
 });
 export type ListFacultyAssignmentsQuery = z.infer<typeof listFacultyAssignmentsQuerySchema>;
 
-// ————————————————————————————— Enrolment —————————————————————————————
 
 export const enrolmentDtoSchema = z.object({
   id: objectIdSchema,
@@ -236,17 +205,10 @@ export const enrolmentDtoSchema = z.object({
 });
 export type EnrolmentDto = z.infer<typeof enrolmentDtoSchema>;
 
-/**
- * Bulk enrolment accepts either explicit student identifiers or "every active
- * student in this section", which is how a registrar actually works. The API
- * resolves the section to its members server-side inside a transaction and
- * reports how many were newly created, already present, or skipped.
- */
 export const createEnrolmentsRequestSchema = z
   .object({
     courseOfferingId: objectIdSchema,
     studentUserIds: z.array(objectIdSchema).max(2000).optional(),
-    /** Enrol every active student currently placed in the offering's section. */
     enrollWholeSection: z.boolean().default(false),
   })
   .refine((value) => value.enrollWholeSection || (value.studentUserIds?.length ?? 0) > 0, {
@@ -278,12 +240,6 @@ export const listEnrolmentsQuerySchema = listQuerySchema.extend({
 });
 export type ListEnrolmentsQuery = z.infer<typeof listEnrolmentsQuerySchema>;
 
-/**
- * Faculty roster for attendance and marks entry. Purpose-built and deliberately
- * narrow: it returns exactly the fields those screens render plus the enrolment
- * identifier needed to write records, and it verifies the caller is assigned to
- * the offering before returning anything.
- */
 export const offeringRosterQuerySchema = z.object({
   includeDropped: booleanQueryParamSchema.default(false),
   search: z.string().trim().max(120).optional(),
@@ -297,7 +253,6 @@ export const rosterEntrySchema = z.object({
   photoUrl: z.string().nullable(),
   sectionName: z.string().nullable(),
   status: enrolmentStatusSchema,
-  /** Roll number within the section, used for stable ordering. */
   rollNumber: z.string().nullable(),
 });
 export type RosterEntry = z.infer<typeof rosterEntrySchema>;

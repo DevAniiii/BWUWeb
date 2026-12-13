@@ -22,23 +22,6 @@ import {
   useCreateSection,
 } from "@/lib/query/hooks";
 
-/**
- * Academic structure.
- *
- * ## The domain model this page makes visible
- *
- * The hierarchy is shown as four levels rather than one flat list because each answers a
- * different question and they are created in dependency order: a programme needs a
- * department, a batch needs a programme, a section needs a batch. The create forms are
- * therefore on the tab for the level they belong to, and each select is fed by the level
- * above it — so the form cannot be used to construct an orphan record.
- *
- * ## Why tabs and not a tree
- *
- * A tree would show the containment but would make "add a batch" a per-node action. At this
- * size (dozens of records) a tab per level with a full table is easier to scan and easier to
- * explain, and the parent is shown as a column so the containment is still visible.
- */
 type Tab = "departments" | "programmes" | "batches" | "sections";
 
 export default function AdminStructurePage() {
@@ -77,7 +60,6 @@ export default function AdminStructurePage() {
     label: `${entry.code} — ${entry.name}`,
   }));
 
-  /** Field descriptors per entity. Presentation only — the schema is the rule. */
   const fields: Record<Tab, readonly FieldDescriptor[]> = {
     departments: [
       { name: "code", label: "Code", kind: "text", required: true, help: "Short identifier, e.g. CSE" },
@@ -265,7 +247,6 @@ export default function AdminStructurePage() {
         )}
       </div>
 
-      {/* ————————————————————————————— create dialogs ————————————————————————————— */}
 
       <CreateDialog
         open={dialog === "departments"}
@@ -330,7 +311,6 @@ export default function AdminStructurePage() {
   );
 }
 
-/** A level cannot be created until the level above it exists. */
 function canCreate(
   tab: Tab,
   options: { departmentOptions: unknown[]; programmeOptions: unknown[]; batchOptions: unknown[] },

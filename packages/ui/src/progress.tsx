@@ -5,14 +5,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "reac
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Determinate progress bar.
- *
- * There is no indeterminate animation: a moving bar that does not know its own
- * progress is decoration, and `aria-valuenow` would have to be omitted, leaving
- * the user with a shape that conveys nothing. Callers that cannot report progress
- * should render a skeleton instead.
- */
 export interface ProgressProps
   extends Omit<ComponentPropsWithoutRef<typeof ProgressPrimitive.Root>, "value"> {
   readonly value: number;

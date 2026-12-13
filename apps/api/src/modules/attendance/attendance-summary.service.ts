@@ -28,42 +28,7 @@ import { toId } from "../../infra/serialisation.js";
 import type { Deps } from "../module-deps.js";
 import { toAttendanceHistoryEntry, type AttendanceOfferingLabels } from "./attendance.serialiser.js";
 
-/**
- * Attendance aggregation.
- *
- * Everything a user sees as a number is produced here and every one of those
- * numbers comes from `@ams/domain`. This service does the I/O — three set-based
- * aggregations, never a query per student or per offering — and the domain does
- * the arithmetic. That split is what keeps the API, the worker and the web
- * client's optimistic previews in agreement.
- *
- * ## The two invariants this file enforces
- *
- *  1. **Draft rosters never reach a student.** The records aggregation joins to
- *     `attendance_sessions` with a `$lookup` pipeline that keeps only
- *     `submissionState: "submitted"` and `status: "held"` sessions, and the
- *     `$unwind` is an inner join, so a record whose session is a draft simply
- *     does not exist for the purposes of a published figure.
- *
- *  2. **Cancelled sessions are excluded from every denominator** but are still
- *     reported, because "the class was cancelled" is information a student needs.
- *     They are counted in a separate pass over `attendance_sessions`, since a
- *     cancelled session may have no records at all.
- *
- * The overall figure is `attended ÷ conducted` over the *summed* tallies. It is
- * deliberately never the mean of the per-subject percentages: averaging would let
- * a subject with one class carry the same weight as a subject with forty.
- *
- * ## Why this file talks to collections rather than models
- *
- * A summary is a read-only, set-based projection. Expressing it with
- * `connection.collection(...)` pipelines keeps the whole read path in one place,
- * makes the index each stage relies on explicit, and lets the service be tested
- * against stubbed aggregation results without a database. Writes still go through
- * the models, in `attendance.service.ts`.
- */
 
-// ————————————————————————————— Inputs and outputs —————————————————————————————
 
 export interface SummariseStudentInput {
   readonly studentUserId: string;
@@ -73,7 +38,6 @@ export interface SummariseStudentInput {
 
 export interface SummariseOfferingInput {
   readonly courseOfferingId: string;
-  /** Restricts the rows to these students; omit for the whole active roster. */
   readonly studentUserIds?: readonly string[];
 }
 
@@ -91,7 +55,6 @@ export interface HistoryForStudentInput {
   readonly from?: string | null;
   readonly to?: string | null;
   readonly status?: AttendanceStatus | null;
-  /** When false, cancelled classes are omitted rather than shown with `status: null`. */
   readonly includeCancelled?: boolean;
   readonly sortDir?: SortDirection;
   readonly page?: number;
@@ -112,7 +75,6 @@ export interface PaginatedResult<T> {
   readonly cached: boolean;
 }
 
-/** One student's attendance within one offering, already reduced by the policy. */
 export interface OfferingAttendanceStudentRow {
   readonly studentUserId: string;
   readonly enrollmentNumber: string;
@@ -121,12 +83,6 @@ export interface OfferingAttendanceStudentRow {
   readonly outcome: AttendanceOutcome;
 }
 
-/**
- * Everything the dashboard and report modules need for a set of offerings, from a
- * fixed number of queries regardless of how many offerings or students are asked
- * for. Exported because issuing a query per offering is exactly the mistake this
- * shape exists to prevent.
- */
 export interface OfferingAttendanceBatch {
   readonly courseOfferingId: string;
   readonly offering: {
@@ -158,14 +114,6 @@ export interface AttendanceSummaryService {
     studentUserIds?: readonly string[],
   ): Promise<OfferingAttendanceBatch[]>;
   countStudentsBelowThreshold(input: CountStudentsBelowThresholdInput): Promise<number>;
-  /**
-   * Institution-wide attendance for the administrator dashboard.
-   *
-   * Computed with the same `applyPolicy` arithmetic as a single student's figure:
-   * attended ÷ conducted summed across every record in scope. It is deliberately not
-   * the mean of the per-student percentages — a student with two classes would
-   * otherwise carry the same weight as a class representative with forty.
-   */
   institutionAttendance(input: { termId?: string | null }): Promise<{
     conducted: number;
     attended: number;
@@ -177,14 +125,7 @@ export interface AttendanceSummaryService {
   subjectDetail(input: SubjectDetailInput): Promise<SubjectAttendanceDetail>;
 }
 
-// ————————————————————————————— Driver access —————————————————————————————
 
-/**
- * Minimal structural views of the driver collection methods used here. The
- * summary service never writes, so only `aggregate`, `findOne` and `distinct` are
- * needed; keeping the surface this small is also what allows the unit tests to
- * stub a whole database with three functions.
- */
 interface AggregateCapable {
   aggregate<Row>(pipeline: Record<string, unknown>[]): { toArray(): Promise<Row[]> };
 }
@@ -195,20 +136,16 @@ interface DistinctCapable {
   distinct<Value>(field: string, filter: Record<string, unknown>): Promise<Value[]>;
 }
 
-// ————————————————————————————— Row shapes —————————————————————————————
 
 type Bucket = { status: string; count: number };
 
-/** Grouped by (offering, student) with a per-status bucket list. */
 type TallyRow = {
   _id: { offering: unknown; student: unknown };
   buckets: Bucket[];
 };
 
-/** Cancelled sessions grouped by offering. */
 type CancelledRow = { _id: unknown; cancelled: number };
 
-/** Sessions grouped by (offering, submissionState, status). */
 type SessionCountRow = {
   _id: { offering: unknown; submissionState: string; status: string };
   count: number;
@@ -245,7 +182,6 @@ type NamedRefRow = { _id: unknown; code?: string; name?: string };
 
 type CountRow = { value: number };
 
-// ————————————————————————————— Small helpers —————————————————————————————
 
 function num(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
@@ -259,7 +195,6 @@ function strArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 }
 
-/** ObjectId for a validated 24-character identifier, or null when unusable. */
 function oid(value: string | null | undefined): Types.ObjectId | null {
   if (!value || !Types.ObjectId.isValid(value)) return null;
   return new Types.ObjectId(value);
@@ -269,7 +204,6 @@ function objectIds(values: readonly string[]): Types.ObjectId[] {
   return values.map((value) => oid(value)).filter((value): value is Types.ObjectId => value !== null);
 }
 
-/** Reduces a bucket list to the `AttendanceTally` shape `@ams/domain` consumes. */
 function tallyFromBuckets(buckets: readonly Bucket[] | undefined): AttendanceTally {
   const counts = { ...EMPTY_TALLY } as {
     present: number;
@@ -295,16 +229,10 @@ function zeroTally(): AttendanceTally {
   return { ...EMPTY_TALLY };
 }
 
-/** `YYYY-MM-DD` → the `Date` pinned to UTC midnight, the storage convention. */
 function utcMidnight(calendarDate: string): Date {
   return new Date(`${calendarDate}T00:00:00.000Z`);
 }
 
-/**
- * The offering-label lookup stages, shared by every pipeline that needs to show a
- * course code next to an attendance row. `localField` is the field on the current
- * document that holds the offering id.
- */
 function offeringLabelStages(localField: string): Record<string, unknown>[] {
   return [
     {
@@ -352,7 +280,6 @@ function offeringLabelProjection(): Record<string, unknown> {
   };
 }
 
-// ————————————————————————————— Driver helpers —————————————————————————————
 
 function aggregateRows<Row>(
   deps: Deps,
@@ -382,14 +309,6 @@ function distinctValues<Value>(
   return capable.distinct<Value>(field, filter);
 }
 
-/**
- * Offering metadata in one aggregation: course code/title/credits, section and
- * term names, and active instructor names. The lookups are primary-key lookups on
- * `courses`, `sections` and `academic_terms`; the instructor lookup uses the
- * `faculty_assignments` `{ courseOfferingId: 1, role: 1 }` index and joins `users`
- * by primary key. Shared with the session service so a session list and a summary
- * can never disagree about a course code.
- */
 function offeringMetaPipeline(offeringIds: readonly string[]): Record<string, unknown>[] {
   return [
     { $match: { _id: { $in: objectIds(offeringIds) } } },
@@ -432,11 +351,6 @@ function offeringMetaPipeline(offeringIds: readonly string[]): Record<string, un
   ];
 }
 
-/**
- * Offering labels for the session DTOs, in one aggregation. Exported because the
- * session service (and any future module that renders an attendance row) needs the
- * same three names and must not grow its own copy of the pipeline.
- */
 export async function loadOfferingLabels(
   deps: Deps,
   offeringIds: readonly string[],
@@ -444,8 +358,6 @@ export async function loadOfferingLabels(
   const ids = [...new Set(offeringIds.filter((value) => oid(value) !== null))];
   const result = new Map<string, AttendanceOfferingLabels>();
   if (ids.length === 0) return result;
-  // Index: `course_offerings._id` primary key; the nested lookups are primary-key
-  // or unique-index lookups (see `offeringMetaPipeline`).
   const rows = await aggregateRows<OfferingMetaRow>(
     deps,
     COLLECTIONS.courseOfferings,
@@ -464,7 +376,6 @@ export async function loadOfferingLabels(
   return result;
 }
 
-// ————————————————————————————— Service —————————————————————————————
 
 export function createAttendanceSummaryService(deps: Deps): AttendanceSummaryService {
   const summaryTtl = deps.env.CACHE_ATTENDANCE_SUMMARY_TTL_SECONDS;
@@ -481,18 +392,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     return distinctValues<Value>(deps, collection, field, filter);
   }
 
-  /**
-   * The records aggregation.
-   *
-   * One pipeline produces every per-offering (and per-student) tally in scope.
-   * The `$match` uses `attendance_records`:
-   *   - `{ studentUserId: 1, termId: 1 }` for a student's term view,
-   *   - `{ studentUserId: 1, courseOfferingId: 1, status: 1 }` for one offering,
-   *   - `{ courseOfferingId: 1, studentUserId: 1 }` for a course report.
-   * The `$lookup` reaches `attendance_sessions` by primary key (`_id`), so it is a
-   * point lookup per record, and the pipeline inside it applies the submitted/held
-   * filter **before** anything is joined back.
-   */
   function tallyRows(scope: {
     studentUserId?: string | null;
     studentUserIds?: readonly string[];
@@ -533,8 +432,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
           as: "session",
         },
       },
-      // Inner unwind: a record whose session is a draft or cancelled is dropped
-      // here and therefore contributes to no figure a student can see.
       { $unwind: "$session" },
       {
         $group: {
@@ -551,12 +448,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     ]);
   }
 
-  /**
-   * Cancelled sessions grouped by offering. Index `{ status: 1, date: -1 }` on
-   * `attendance_sessions` serves the status equality; `termId` narrows it further.
-   * Cancellation is a session property, so this pass is independent of who was
-   * marked and is what allows a fully cancelled class to be reported at all.
-   */
   async function cancelledRows(scope: {
     courseOfferingId?: string | null;
     offeringIds?: readonly string[];
@@ -579,11 +470,9 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     return new Map(rows.map((row) => [toId(row._id), num(row.cancelled)]));
   }
 
-  /** Session counts per offering: held (submitted), draft and cancelled. */
   async function sessionCountRows(offeringIds: readonly string[]): Promise<Map<string, { held: number; cancelled: number; draft: number }>> {
     if (offeringIds.length === 0) return new Map();
     const rows = await aggregate<SessionCountRow>(COLLECTIONS.attendanceSessions, [
-      // Index `{ courseOfferingId: 1, date: -1 }` prefix serves the `$in`.
       { $match: { courseOfferingId: { $in: objectIds(offeringIds) } } },
       {
         $group: {
@@ -604,23 +493,11 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     return result;
   }
 
-  /**
-   * Offering metadata in one aggregation: course code/title/credits, section and
-   * term names, and active instructor names. The lookups are primary-key lookups
-   * on `courses`, `sections` and `academic_terms`; the instructor lookup uses the
-   * `faculty_assignments` `{ courseOfferingId: 1, role: 1 }` index and joins
-   * `users` by primary key.
-   */
   function offeringMetaRows(offeringIds: readonly string[]): Promise<OfferingMetaRow[]> {
     if (offeringIds.length === 0) return Promise.resolve([]);
     return aggregate<OfferingMetaRow>(COLLECTIONS.courseOfferings, offeringMetaPipeline(offeringIds));
   }
 
-  /**
-   * The active roster of one set of offerings, with identity, in ONE aggregation.
-   * Index: `enrolments` unique `{ courseOfferingId: 1, studentUserId: 1 }` prefix;
-   * the profile join is a primary-key/unique lookup on `student_profiles.userId`.
-   */
   async function rosterRows(input: {
     offeringIds: readonly string[];
     studentUserIds?: readonly string[];
@@ -664,8 +541,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
       { $sort: { enrollmentNumber: 1 } },
     ]);
 
-    // Rows are bucketed by offering here so the caller can slice the roster per
-    // offering without another round trip.
     for (const row of rows) {
       const offeringId = toId(row.courseOfferingId);
       const list = result.get(offeringId) ?? [];
@@ -681,7 +556,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     return result;
   }
 
-  /** One student's identity, from the profile when it exists. */
   async function studentIdentity(studentUserId: string): Promise<{
     id: string;
     enrollmentNumber: string;
@@ -689,7 +563,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
   }> {
     const id = oid(studentUserId);
     if (!id) return { id: studentUserId, enrollmentNumber: "", fullName: "" };
-    // `student_profiles.userId` is unique, so this is one point read.
     const profile = await findOne<ProfileRow>(COLLECTIONS.studentProfiles, { userId: id });
     if (profile) {
       return {
@@ -714,18 +587,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     return { id: toId(row._id), code: str(row.code), name: str(row.name) };
   }
 
-  /**
-   * Resolves the attendance policy for a set of offerings, with the institution
-   * default resolved exactly once.
-   *
-   * The settings service already walks offering → programme → institution, but
-   * calling it once per offering would re-read the institution row repeatedly. So
-   * the default is resolved once; a programme is queried only for offerings that
-   * do not carry an offering-level override, and one query per distinct programme;
-   * an offering is queried only when it has an explicit override. In the common
-   * case — every offering inheriting the institution policy — the whole batch
-   * costs a single query.
-   */
   async function resolvePolicies(metas: readonly OfferingMetaRow[]): Promise<{
     policies: Map<string, { policy: AttendancePolicy; source: PolicyScope }>;
     institution: { policy: AttendancePolicy; source: PolicyScope; policyId: string | null };
@@ -759,8 +620,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
       } else {
         const programmeId = toId(meta.programmeId);
         const programme = programmeId ? programmePolicies.get(programmeId) : undefined;
-        // A programme resolution whose `policyId` is the institution row means no
-        // programme-level override exists, so the already-resolved default stands.
         if (programme && programme.policyId !== institution.policyId) {
           policy = programme.policy;
           source = programme.source;
@@ -771,7 +630,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     return { policies: result, institution };
   }
 
-  /** Builds the contract's per-subject summary from a tally and the domain outcome. */
   function buildSubject(
     meta: OfferingMetaRow,
     tally: AttendanceTally,
@@ -817,12 +675,7 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     });
   }
 
-  // ————————————————————————————— summariseStudent —————————————————————————————
 
-  /**
-   * The loader behind the cache. Kept separate so the cache wrapper stays a thin
-   * two-line function and the loader is easy to reason about.
-   */
   async function loadStudentSummary(input: SummariseStudentInput): Promise<AttendanceSummary> {
     const id = oid(input.studentUserId);
     const enrolledOfferingIds = id
@@ -851,9 +704,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
       tallyByOffering.set(toId(row._id.offering), tallyFromBuckets(row.buckets));
     }
 
-    // The offering set is the student's enrolments plus anything they have a
-    // record for, so a subject with no conducted class still appears (as
-    // `no_data`) instead of silently vanishing from the student's screen.
     const offeringIds = [...new Set([...enrolledOfferingIds, ...tallyByOffering.keys()])].filter(
       (value) => value.length > 0,
     );
@@ -886,10 +736,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
           a.offering.courseCode.localeCompare(b.offering.courseCode),
       );
 
-    // The overall figure comes from the summed tallies, never from averaging the
-    // subject percentages. The institution policy is used for the overall because
-    // the overall figure spans offerings whose policies may differ; each subject
-    // still reports its own.
     const overallTally = addTallies(...tallies);
     const overall =
       subjects.length === 0 || tallies.length === 0
@@ -924,7 +770,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     };
   }
 
-  // ————————————————————————————— summariseManyOfferings —————————————————————————————
 
   async function loadOfferings(
     offeringIds: readonly string[],
@@ -972,8 +817,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
           outcome: summariseAttendance(tally, policy),
         });
       }
-      // A requested student who is no longer on the roster (dropped after being
-      // marked) still needs an answer, so they are reported with their records.
       if (studentUserIds.length > 0) {
         for (const studentUserId of studentUserIds) {
           if (seen.has(studentUserId)) continue;
@@ -1020,7 +863,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     return batches;
   }
 
-  // ————————————————————————————— historyForStudent —————————————————————————————
 
   async function loadHistory(
     input: HistoryForStudentInput,
@@ -1033,17 +875,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
       ? { $or: [{ submissionState: "submitted" }, { status: "cancelled" }] }
       : { submissionState: "submitted", status: "held" };
 
-    /**
-     * Restrict to the student's own enrolments.
-     *
-     * Without this the query returns *every* session in the institution, because a
-     * session belongs to an offering, not to a student — nothing in the session document
-     * says who may read it. The scope has to be introduced here, from the enrolments
-     * collection, and intersected with any explicit offering filter so a crafted
-     * `courseOfferingId` cannot widen it either.
-     *
-     * Index: `enrolments { studentUserId: 1, status: 1, termId: 1 }`.
-     */
     const enrolledOfferingIds = await distinct<unknown>(COLLECTIONS.enrolments, "courseOfferingId", {
       studentUserId: oid(input.studentUserId),
       status: "active",
@@ -1055,7 +886,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
 
     const offering = oid(input.courseOfferingId);
     if (offering) {
-      // An explicit offering is honoured only if the student is enrolled on it.
       sessionFilter.courseOfferingId = scopeIds.some((id) => id.equals(offering)) ? offering : { $in: [] };
     } else {
       sessionFilter.courseOfferingId = { $in: scopeIds };
@@ -1069,7 +899,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
       };
     }
     if (input.status) {
-      // Index `{ studentUserId: 1, courseOfferingId: 1, status: 1 }` serves this.
       const sessionIds = await distinct<unknown>(COLLECTIONS.attendanceRecords, "sessionId", {
         studentUserId: oid(input.studentUserId),
         status: input.status,
@@ -1078,8 +907,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     }
 
     const sortDir = input.sortDir === "asc" ? 1 : -1;
-    // Index `{ courseOfferingId: 1, date: -1 }` (or `{ date: -1 }`) serves the
-    // sort; `$facet` keeps the page and the total in one round trip.
     const [facets] = await aggregate<{
       rows: Array<{
         _id: unknown;
@@ -1123,7 +950,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
       }
     >();
     if (sessionIds.length > 0) {
-      // Index `{ sessionId: 1, studentUserId: 1 }` — one query for the whole page.
       const records = await aggregate<{
         _id: unknown;
         sessionId: unknown;
@@ -1149,9 +975,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
       total,
       page,
       pageSize,
-      // Mapping is delegated to the serialiser so the wire shape is declared in
-      // exactly one place (and a cancelled session, which has no mark, always
-      // reports `status: null` rather than being rendered as an absence).
       rows: rows.map((row) =>
         toAttendanceHistoryEntry({
           sessionId: row._id,
@@ -1171,13 +994,7 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     };
   }
 
-  // ————————————————————————————— Public API —————————————————————————————
 
-  /**
-   * Cached student summary. Kept as a local function (rather than only an object
-   * method) so `subjectDetail` can call it without relying on `this`, which would
-   * break the moment a caller destructured the service.
-   */
   async function summariseStudent(input: SummariseStudentInput): Promise<AttendanceSummary> {
     const key = {
       group: CACHE_GROUPS.attendance,
@@ -1191,14 +1008,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     return { ...result.value, cached: result.source === "cache" };
   }
 
-  /**
-   * Counts students below the requirement in **at least one** offering.
-   *
-   * Comparing a single institution-wide percentage would misreport a student who is
-   * comfortably above the requirement overall but ineligible in one subject — which is
-   * precisely the case a shortage report exists to surface. A student is counted once,
-   * however many subjects put them below.
-   */
   async function countStudentsBelowThreshold(
     input: CountStudentsBelowThresholdInput,
   ): Promise<number> {
@@ -1227,9 +1036,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
       tallyRows({ offeringIds }),
       offeringMetaRows(offeringIds),
     ]);
-    // Each offering is judged against the policy that actually applies to it, so a
-    // programme with a stricter requirement is not flattened into the institution
-    // default.
     const { policies } = await resolvePolicies(metas);
 
     const perStudent = new Map<string, Map<string, AttendanceTally>>();
@@ -1248,8 +1054,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
         if (!policy) continue;
         if (summariseAttendance(tally, policy).standing === "short") {
           below += 1;
-          // Counted once: a student short in three subjects is one student to follow
-          // up, not three.
           break;
         }
       }
@@ -1257,15 +1061,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
     return below;
   }
 
-  /**
-   * Institution-wide attendance for the administrator dashboard.
-   *
-   * Computed with the same arithmetic as a single student's figure — attended ÷
-   * conducted summed across every submitted, held record in scope, then reduced by the
-   * institution policy. It is deliberately not the mean of the per-student
-   * percentages: a student with two classes would otherwise carry the same weight as
-   * one with forty.
-   */
   async function institutionAttendance(input: { termId?: string | null }): Promise<{
     conducted: number;
     attended: number;
@@ -1301,8 +1096,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
       countStudentsBelowThreshold({ termId: input.termId ?? undefined }),
     ]);
 
-    // A mutable literal: `AttendanceTally` is a readonly contract, which is correct for
-    // callers but not for an accumulator.
     const tally = { ...zeroTally() };
     for (const row of statusRows) {
       const key = row._id as keyof typeof tally;
@@ -1346,7 +1139,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
         input.studentUserIds ? [...input.studentUserIds] : [],
       );
       if (!batch) {
-        // Referential failure: the offering does not exist (or was archived).
         throw notFound("Course offering", input.courseOfferingId);
       }
       const students = [...batch.students].sort((a, b) => {
@@ -1401,14 +1193,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
       };
     },
 
-    /**
-     * Counts students who are below the requirement in **at least one** offering.
-     *
-     * The alternative — comparing a single institution-wide percentage — would
-     * misreport a student who is comfortably above the requirement overall but
-     * ineligible in one subject, which is precisely the case the shortage report
-     * exists to surface.
-     */
     countStudentsBelowThreshold,
 
     async historyForStudent(input) {
@@ -1447,9 +1231,6 @@ export function createAttendanceSummaryService(deps: Deps): AttendanceSummarySer
       });
       let subject = summary.subjects.find((entry) => entry.offering.id === input.offeringId);
       if (!subject) {
-        // The student has no enrolment and no record; still answer with the real
-        // offering labels rather than a 404, because "no classes yet" is a valid
-        // academic state and the UI must be able to say so.
         const cancelledCounts = await cancelledRows({ courseOfferingId: input.offeringId });
         const tally: AttendanceTally = {
           ...zeroTally(),

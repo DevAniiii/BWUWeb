@@ -5,13 +5,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "reac
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Popover — a small interactive surface anchored to a trigger.
- *
- * Used for filter groups and the global search results. Focus moves into the
- * content when it opens and returns to the trigger when it closes, which is what
- * distinguishes a popover from a tooltip and makes it safe to put controls inside.
- */
 export const Popover = PopoverPrimitive.Root;
 export const PopoverTrigger = PopoverPrimitive.Trigger;
 export const PopoverAnchor = PopoverPrimitive.Anchor;

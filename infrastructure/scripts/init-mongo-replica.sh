@@ -1,46 +1,4 @@
 #!/usr/bin/env bash
-#
-# init-mongo-replica.sh — idempotently turn a standalone mongod into a
-# single-node replica set ("rs0" by default) and create the application user.
-#
-# Why a replica set: multi-document transactions require one, even in
-# development. Why initialisation is a separate step: mongod has to be running
-# before `rs.initiate()` can be issued, and the user has to exist before the API
-# can authenticate.
-#
-# Safe to re-run: an already-initialised set is detected and left alone, and an
-# existing application user has its password and roles refreshed rather than
-# causing an error.
-#
-# Usage:
-#   init-mongo-replica.sh [--help]
-#
-# Configuration (environment):
-#   MONGODB_URI                   Application connection string. Required unless
-#                                 MONGODB_ADMIN_URI is set: the host, port,
-#                                 database and application credentials are read
-#                                 from it, so the user created here always
-#                                 matches what the application connects with.
-#   MONGODB_ADMIN_URI             Optional privileged connection string. Built
-#                                 from MONGO_INITDB_ROOT_USERNAME/PASSWORD when
-#                                 not supplied.
-#   MONGO_INITDB_ROOT_USERNAME    Root user used for the privileged connection.
-#   MONGO_INITDB_ROOT_PASSWORD    Root password used for the privileged connection.
-#   MONGO_APP_USERNAME            Override the application user name.
-#   MONGO_APP_PASSWORD            Override the application password.
-#   MONGO_APP_DATABASE            Override the application database.
-#   MONGO_REPLICA_SET             Replica set name (default: rs0).
-#   MONGO_REPLICA_MEMBER_HOST     Advertised member host:port (default: the
-#                                 host:port of the admin URI).
-#   MONGO_INIT_TIMEOUT_SECONDS    How long to wait for a PRIMARY (default: 60).
-#
-# Notes:
-#   * Credentials embedded in a URI must use percent-encoding for the reserved
-#     characters (@ : / ? # [ ]). The root password supplied through
-#     MONGO_INITDB_ROOT_PASSWORD is encoded automatically.
-#   * The user is created in the `admin` database, which is why every shipped
-#     connection string carries `authSource=admin`.
-#
 set -euo pipefail
 
 SCRIPT_NAME="${0##*/}"
@@ -108,9 +66,6 @@ fail_usage() {
   exit 2
 }
 
-# load_env_file FILE — export KEY=VALUE pairs from a dotenv file without
-# overwriting variables that are already set. Never evaluates the file, so a
-# stray command in .env cannot execute.
 load_env_file() {
   local file="$1" line key value
   [ -f "$file" ] || return 0
@@ -142,7 +97,6 @@ load_env_file() {
 load_env_file "$REPO_ROOT/.env"
 load_env_file "$REPO_ROOT/infrastructure/docker/.env"
 
-# Re-read after loading so the documented precedence (real environment first) holds.
 MONGODB_URI="${MONGODB_URI:-}"
 MONGODB_ADMIN_URI="${MONGODB_ADMIN_URI:-}"
 MONGO_INITDB_ROOT_USERNAME="${MONGO_INITDB_ROOT_USERNAME:-}"
@@ -167,11 +121,6 @@ if [ -z "$MONGO_REPLICA_SET" ]; then
   fail_usage "MONGO_REPLICA_SET must not be empty"
 fi
 
-# ---------------------------------------------------------------------------
-# Connection string parsing
-# ---------------------------------------------------------------------------
-# bash's ERE groups are used rather than a subprocess so the scripts keep working
-# in the minimal images.
 URI_SCHEME=""
 URI_CREDENTIALS=""
 URI_HOST_PORT=""
@@ -203,8 +152,6 @@ uri_password() {
   esac
 }
 
-# percent_encode VALUE — encode everything that is not unreserved, so a password
-# with reserved characters can be embedded in a URI safely.
 percent_encode() {
   local value="$1" out="" char encoded i
   for ((i = 0; i < ${#value}; i++)); do
@@ -220,9 +167,6 @@ percent_encode() {
   printf '%s' "$out"
 }
 
-# ---------------------------------------------------------------------------
-# Resolve the admin URI, application user, database and member host
-# ---------------------------------------------------------------------------
 if [ -n "$MONGODB_URI" ]; then
   parse_uri "$MONGODB_URI"
   APP_URI_HOST_PORT="$URI_HOST_PORT"
@@ -247,10 +191,6 @@ if [ -z "${ADMIN_URI:-}" ]; then
   if [ -n "$MONGO_INITDB_ROOT_USERNAME" ] && [ -n "$MONGO_INITDB_ROOT_PASSWORD" ]; then
     ADMIN_URI="mongodb://$(percent_encode "$MONGO_INITDB_ROOT_USERNAME"):$(percent_encode "$MONGO_INITDB_ROOT_PASSWORD")@${APP_URI_HOST_PORT}/admin?authSource=admin&directConnection=true"
   else
-    # No credentials configured: the deployment runs MongoDB without access
-    # control (CI, throwaway environments). The application user is still
-    # created so that a connection string carrying credentials keeps working if
-    # access control is enabled later.
     ADMIN_URI="mongodb://${APP_URI_HOST_PORT}/admin?directConnection=true"
   fi
 fi
@@ -258,8 +198,6 @@ fi
 MONGO_APP_USERNAME="${MONGO_APP_USERNAME:-${APP_URI_USERNAME:-ams}}"
 MONGO_APP_PASSWORD="${MONGO_APP_PASSWORD:-$APP_URI_PASSWORD}"
 MONGO_APP_DATABASE="${MONGO_APP_DATABASE:-${APP_URI_DATABASE:-bwu_ams}}"
-# Prefer the host:port the application connects to; when only an admin URI was
-# supplied, fall back to the host:port parsed out of it.
 MONGO_REPLICA_MEMBER_HOST="${MONGO_REPLICA_MEMBER_HOST:-${APP_URI_HOST_PORT:-${URI_HOST_PORT:-}}}"
 
 [ -n "$MONGO_APP_PASSWORD" ] ||
@@ -269,8 +207,6 @@ MONGO_REPLICA_MEMBER_HOST="${MONGO_REPLICA_MEMBER_HOST:-${APP_URI_HOST_PORT:-${U
 [ -n "$MONGO_REPLICA_MEMBER_HOST" ] ||
   fail_usage "MONGO_REPLICA_MEMBER_HOST must not be empty"
 
-# Database and user names are interpolated into JavaScript, so keep them to the
-# character set MongoDB itself allows for these identifiers.
 for identifier in "$MONGO_APP_DATABASE" "$MONGO_APP_USERNAME" "$MONGO_REPLICA_SET" "$MONGO_REPLICA_MEMBER_HOST"; do
   case "$identifier" in
     *[!A-Za-z0-9_.:-]*)
@@ -279,17 +215,10 @@ for identifier in "$MONGO_APP_DATABASE" "$MONGO_APP_USERNAME" "$MONGO_REPLICA_SE
   esac
 done
 
-# The user is created in `admin`; MONGODB_URI for the API therefore carries
-# authSource=admin.
 printf '%s: replica set=%s member=%s database=%s user=%s\n' \
   "$SCRIPT_NAME" "$MONGO_REPLICA_SET" "$MONGO_REPLICA_MEMBER_HOST" \
   "$MONGO_APP_DATABASE" "$MONGO_APP_USERNAME"
 
-# ---------------------------------------------------------------------------
-# Initialise, wait for PRIMARY, create the user
-# ---------------------------------------------------------------------------
-# Values are read from the environment inside mongosh (process.env) rather than
-# interpolated into the script: passwords can then contain any character.
 export MONGO_REPLICA_SET MONGO_REPLICA_MEMBER_HOST MONGO_APP_USERNAME
 export MONGO_APP_PASSWORD MONGO_APP_DATABASE MONGO_INIT_TIMEOUT_SECONDS
 
@@ -340,7 +269,6 @@ while (Date.now() < deadline) {
       break;
     }
   } catch (error) {
-    // The member is still starting up; keep waiting until the deadline.
   }
   sleep(1000);
 }

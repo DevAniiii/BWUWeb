@@ -1,8 +1,6 @@
-# Dependencies
 node_modules/
 .pnpm-store/
 
-# Build output
 dist/
 build/
 .next/
@@ -10,7 +8,6 @@ out/
 *.tsbuildinfo
 next-env.d.ts
 
-# Test artefacts
 coverage/
 playwright-report/
 test-results/
@@ -18,30 +15,25 @@ blob-report/
 .vitest/
 .ams-test-data/
 
-# Environment — never commit real secrets
 .env
 .env.local
 .env.*.local
 !.env.example
 
-# Tooling caches
 .eslintcache
 .turbo/
 .cache/
 
-# Local data (docker volumes, backups, exports)
 infrastructure/data/
 infrastructure/backups/
 tmp/
 
-# Editor / OS
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
 
-# Logs
 *.log
 npm-debug.log*
 pnpm-debug.log*

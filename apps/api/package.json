@@ -26,7 +26,7 @@
   },
   "scripts": {
     "dev": "tsx watch --clear-screen=false src/main.ts",
-    "build": "tsup",
+    "build": "pnpm --filter @ams/contracts build && pnpm --filter @ams/domain build && tsup",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src --max-warnings 0",

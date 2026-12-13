@@ -22,21 +22,6 @@ import {
   type NotificationFields,
 } from "./notification.model.js";
 
-/**
- * Notification delivery and the unread badge.
- *
- * Two properties drive the design:
- *
- *  1. **Delivery is at-least-once, so duplication must be harmless.** The job
- *     runner can legitimately replay a batch after a lease expiry, and the shortage
- *     scan runs on a schedule over data that has not changed. A `dedupeKey` is
- *     therefore carried through to a unique index and a duplicate-key error is
- *     treated as "already delivered" rather than as a failure.
- *
- *  2. **A link is attacker-influenced data.** Every intent is parsed through the
- *     shared schema and the link is additionally required to be app-relative; see
- *     `isSafeAppLink`. Nothing else in the payload is rendered as markup.
- */
 
 const NOTIFICATION_RESOURCE = "notification";
 
@@ -60,31 +45,16 @@ export interface MarkReadResult {
 }
 
 export interface NotificationsService {
-  /** Fans one intent out to every recipient. Repeats are collapsed by `dedupeKey`. */
   notify(intent: NotificationIntent): Promise<{ inserted: number }>;
   notifyMany(intents: readonly NotificationIntent[]): Promise<{ inserted: number }>;
   list(userId: string, query: ListNotificationsQuery): Promise<NotificationPage>;
   unreadCount(userId: string): Promise<UnreadCount>;
   markRead(userId: string, notificationIds?: readonly string[]): Promise<MarkReadResult>;
   markAllRead(userId: string): Promise<MarkReadResult>;
-  /** Removes documents whose `expiresAt` has passed; the TTL monitor is not prompt. */
   purgeExpired(): Promise<number>;
 
-  /**
-   * Counts the accounts a broadcast target resolves to, without sending anything.
-   *
-   * Exposed so the compose screen can show "this will reach 47 students in Computer
-   * Science, 2023 intake" *before* the registrar presses send. A broadcast that turns out
-   * to reach 600 people when 40 were intended cannot be undone.
-   */
   previewBroadcast(target: BroadcastTarget): Promise<BroadcastPreview>;
 
-  /**
-   * Sends a targeted notification to every account the target resolves to.
-   *
-   * Recipients are derived server-side from the profile and enrolment records. The client
-   * never supplies them, so a broadcast cannot be aimed at an arbitrary account.
-   */
   broadcast(input: BroadcastNotificationRequest): Promise<BroadcastNotificationResponse>;
 }
 
@@ -94,7 +64,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
     return new Types.ObjectId(value);
   }
 
-  /** True when the only writes that failed did so because the row already existed. */
   function isDuplicateOnlyError(error: unknown): boolean {
     if (typeof error !== "object" || error === null) return false;
     const candidate = error as { code?: unknown; writeErrors?: Array<{ code?: unknown }> };
@@ -123,18 +92,11 @@ export function createNotificationsService(deps: Deps): NotificationsService {
   }
 
   async function unreadDomainInvalidate(userId: string): Promise<void> {
-    // Invalidation only after the write has committed.
     await deps.cache.invalidate({
       domains: [{ group: CACHE_GROUPS.notifications, domain: notificationDomains.unreadForUser(userId) }],
     });
   }
 
-  /**
-   * Validates and expands intents into documents.
-   *
-   * The retention window is read once per call rather than per recipient, so a
-   * fan-out to 5 000 students is still a single settings read.
-   */
   async function buildDocuments(intents: readonly NotificationIntent[]): Promise<{
     documents: Array<Record<string, unknown>>;
     userIds: string[];
@@ -149,8 +111,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
     for (const raw of intents) {
       const intent = notificationIntentSchema.parse(raw);
       if (intent.link !== null && !isSafeAppLink(intent.link)) {
-        // An absolute or scheme-bearing URL is a stored-XSS and open-redirect
-        // vector, so it is refused rather than rewritten.
         throw validationError("A notification link must be an app-relative path", [
           {
             path: "link",
@@ -188,11 +148,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
     const { documents, userIds } = await buildDocuments(intents);
     if (documents.length === 0) return { inserted: 0 };
 
-    /**
-     * `ordered: false` so one duplicate does not stop the rest of the fan-out, and
-     * the duplicate-key error is swallowed: the unique `{ userId, dedupeKey }`
-     * partial index is the dedupe mechanism, so "already there" is success.
-     */
     let inserted = documents.length;
     try {
       await NotificationModel.insertMany(documents, { ordered: false });
@@ -206,16 +161,10 @@ export function createNotificationsService(deps: Deps): NotificationsService {
       );
     }
 
-    // A new unread notification changes the badge for each recipient.
     for (const userId of new Set(userIds)) await unreadDomainInvalidate(userId);
     return { inserted };
   }
 
-  /**
-   * Kept as a local function (rather than only an object method) so `markRead` can
-   * call it without relying on `this`, which breaks the moment a caller destructures
-   * the service.
-   */
   async function unreadCount(userId: string): Promise<UnreadCount> {
     const userObjectId = oid(userId);
     if (!userObjectId) return { unread: 0, byType: {} };
@@ -227,8 +176,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
       {
         ttlSeconds: deps.env.CACHE_NOTIFICATION_COUNT_TTL_SECONDS,
         load: async () => {
-          // Index: `{ userId: 1, read: 1, createdAt: -1 }` serves the equality on
-          // both fields; the group-by is over the already-narrowed set.
           const rows = await NotificationModel.aggregate<{ _id: string; count: number }>([
             { $match: { userId: userObjectId, read: false } },
             { $group: { _id: "$type", count: { $sum: 1 } } },
@@ -250,8 +197,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
     const userObjectId = oid(userId);
     if (!userObjectId) return { updated: 0, unread: 0 };
     const now = new Date();
-    // Index: `{ userId: 1, read: 1, createdAt: -1 }` — equality on `userId` and
-    // `read`, so this touches only the unread set.
     const result = await NotificationModel.updateMany(
       { userId: userObjectId, read: false },
       { $set: { read: true, readAt: now } },
@@ -260,23 +205,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
     return { updated: result.modifiedCount, unread: 0 };
   }
 
-  /**
-   * Resolves a broadcast target to the accounts it covers.
-   *
-   * ## How the dimensions combine
-   *
-   * Each supplied dimension narrows the set; they are ANDed, not ORed. That is what makes
-   * "the 2023 intake in Computer Science" expressible: department + batch, two dimensions,
-   * one cohort. An OR would make the same request return the whole department *plus* the
-   * whole intake, which is not what a registrar means.
-   *
-   * Students are found through `student_profiles`, which denormalises department, programme,
-   * batch and section precisely so that this query is index-only rather than a four-level
-   * join. Faculty are found through `faculty_profiles`, which carries the department.
-   *
-   * A student with no active status is excluded: notifying a graduated or withdrawn account
-   * is noise at best and a privacy question at worst.
-   */
   async function resolveBroadcast(target: BroadcastTarget): Promise<{
     studentUserIds: Types.ObjectId[];
     facultyUserIds: Types.ObjectId[];
@@ -299,8 +227,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
       const sectionId = oid(target.sectionId);
       if (sectionId) filter["sectionId"] = sectionId;
 
-      // `termId` narrows to students who are actually enrolled this term, which is the
-      // difference between "this cohort" and "this cohort who are studying right now".
       const termId = oid(target.termId);
       if (termId) {
         const { EnrolmentModel } = await import("../enrolments/enrolment.model.js");
@@ -323,8 +249,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
       const filter: Record<string, unknown> = { status: "active" };
       const departmentId = oid(target.departmentId);
       if (departmentId) filter["departmentId"] = departmentId;
-      // A programme, batch or section does not describe a faculty member's placement, so
-      // those dimensions are ignored rather than silently returning nobody.
       const profiles = await FacultyProfileModel.find(filter, { userId: 1 }).lean();
       for (const profile of profiles) {
         const id = oid(toId(profile.userId));
@@ -344,14 +268,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
     };
   }
 
-  /**
-   * Sends the broadcast.
-   *
-   * The fan-out is chunked because a department-wide notice can legitimately reach several
-   * thousand accounts and a single `insertMany` of that size is a needlessly large write.
-   * A `dedupeKey` is derived from the notification content so that sending the same notice
-   * twice — a double click, a retried request — does not deliver it twice.
-   */
   async function broadcast(
     input: BroadcastNotificationRequest,
   ): Promise<BroadcastNotificationResponse> {
@@ -361,11 +277,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
       return { recipients: 0, delivered: 0, queued: false };
     }
 
-    /**
-     * A stable dedupe key per (content, recipient). Two identical sends within the
-     * notification retention window therefore collapse instead of duplicating, which is
-     * the behaviour an administrator pressing send twice actually wants.
-     */
     const contentKey = `${input.title}|${input.body}`.slice(0, 120);
 
     let delivered = 0;
@@ -399,7 +310,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
       "administrative broadcast sent",
     );
 
-    // The unread count for every recipient is now stale.
     deps.cache.invalidate({ groups: [CACHE_GROUPS.notifications] });
 
     return { recipients: recipients.length, delivered, queued: false };
@@ -424,10 +334,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
       if (query.unreadOnly) filter["read"] = false;
       if (query.type) filter["type"] = query.type;
 
-      // Index: `{ userId: 1, read: 1, createdAt: -1 }` when unread-only, otherwise
-      // `{ userId: 1, createdAt: -1 }`. Sorting by priority is not offered because
-      // it would require a full sort of the user's history for no product value;
-      // the contract only exposes priority ordering as an enum member.
       const sort: Record<string, 1 | -1> = { createdAt: query.sortDir === "asc" ? 1 : -1 };
 
       const [rows, total] = await Promise.all([
@@ -459,8 +365,6 @@ export function createNotificationsService(deps: Deps): NotificationsService {
         }
         filter["_id"] = { $in: ids };
       } else {
-        // No ids means "everything"; the route maps an omitted body to markAllRead,
-        // so this branch is only reached deliberately.
         return markAllRead(userId);
       }
 
@@ -481,13 +385,10 @@ export function createNotificationsService(deps: Deps): NotificationsService {
     broadcast,
 
     async purgeExpired() {
-      // Index: `{ expiresAt: 1 }`. The TTL monitor runs about once a minute, so this
-      // exists to make the unread count honest for a document that is about to go.
       const result = await NotificationModel.deleteMany({ expiresAt: { $lte: new Date() } });
       return result.deletedCount ?? 0;
     },
   };
 }
 
-/** Re-exported so callers building a paginated envelope cannot diverge. */
 export { buildPaginationMeta, NOTIFICATION_RESOURCE };

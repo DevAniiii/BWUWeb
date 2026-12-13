@@ -6,20 +6,6 @@ import type { ReactNode } from "react";
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Select.
- *
- * Radix supplies the parts a native `<select>` cannot: an accessible listbox
- * button, type-ahead, and correct focus management inside a dialog. The API here
- * is deliberately the *options array* form rather than seven composable parts,
- * because every select in this product is a flat list of labelled values (a
- * subject, a status, a page size) and the composable form would triple the
- * markup at each of those call sites for no expressive gain.
- *
- * `Select.Value` is given the selected label explicitly. Radix otherwise resolves
- * it from the mounted items, which are unmounted while the menu is closed; passing
- * the label keeps the closed state deterministic.
- */
 export interface SelectOption {
   readonly value: string;
   readonly label: string;
@@ -32,7 +18,6 @@ export interface SelectProps {
   readonly onValueChange: (value: string) => void;
   readonly options: readonly SelectOption[];
   readonly placeholder?: string;
-  /** Adds a "clear" entry that sets the value to the empty string. */
   readonly clearLabel?: string;
   readonly disabled?: boolean;
   readonly className?: string;
@@ -131,7 +116,6 @@ export function Select({
   );
 }
 
-/** Escape hatch for a select that needs custom item content. */
 export const SelectRoot = SelectPrimitive.Root;
 export const SelectTrigger = SelectPrimitive.Trigger;
 export const SelectContent = SelectPrimitive.Content;

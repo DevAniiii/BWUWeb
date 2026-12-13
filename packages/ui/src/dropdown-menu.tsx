@@ -6,17 +6,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "reac
 
 import { cn } from "./lib/cn.js";
 
-/**
- * Dropdown menu.
- *
- * Used for the account menu, the theme switcher, the notification bell and row
- * actions. Radix handles roving focus, type-ahead and `Escape`; the styling here
- * only decides density and the overlay elevation. Items are 28px tall because
- * these menus are navigation, not content.
- *
- * The elevation shadow is correct here: a menu genuinely floats above the page,
- * and the brief allows shadows on overlays only.
- */
 
 export const DropdownMenu = DropdownMenuPrimitive.Root;
 export const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;

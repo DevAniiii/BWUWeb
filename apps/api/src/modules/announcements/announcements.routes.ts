@@ -23,14 +23,6 @@ import {
 import { principalOf, type Deps } from "../module-deps.js";
 import { createAnnouncementsService } from "./announcements.service.js";
 
-/**
- * Announcement routes.
- *
- * Two feeds share one service: `/announcements` is the audience-matched viewer
- * feed and `/admin/announcements` is the unfiltered management list. The latter
- * requires `announcement:manage` because it exposes drafts and archived items
- * whose bodies were never meant for the audience they were drafted for.
- */
 
 const archiveBodySchema = z.object({
   reason: z.string().trim().min(3).max(300).optional(),
@@ -49,7 +41,6 @@ export function createAnnouncementsRouter(deps: Deps): Router {
   const canRead = deps.requirePermission("announcement:read");
   const canManage = deps.requirePermission("announcement:manage");
 
-  // The viewer's own feed: published, unexpired and audience-matched.
   router.get(
     "/announcements",
     deps.authenticate,
@@ -62,7 +53,6 @@ export function createAnnouncementsRouter(deps: Deps): Router {
     }),
   );
 
-  // Management list, including drafts and archived items.
   router.get(
     "/admin/announcements",
     deps.authenticate,
@@ -127,8 +117,6 @@ export function createAnnouncementsRouter(deps: Deps): Router {
     }),
   );
 
-  // Read receipts. Idempotent by construction: the unique key makes a repeat a
-  // no-op, so a client may re-send the same batch after a dropped response.
   router.post(
     "/announcements/read",
     deps.requireCsrf,

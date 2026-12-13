@@ -6,17 +6,6 @@ import { QueryErrorState } from "@/components/states/query-error";
 import { useInstitutionalSettings } from "@/lib/query/hooks";
 import { formatDateTime } from "@/lib/format";
 
-/**
- * Institutional settings, read-only in this build.
- *
- * The values are shown as a definition list rather than an editable form because editing
- * attendance policy or the assessment scheme changes what every student sees, and this
- * screen has not been through the change-confirmation and audit review that such a control
- * needs. The API endpoints exist and are audited; presenting an edit form that the API
- * would reject for a missing reason field would be worse than not offering it.
- *
- * This limitation is recorded in `docs/KNOWN-LIMITATIONS.md`.
- */
 export default function AdminSettingsPage() {
   const settings = useInstitutionalSettings();
 

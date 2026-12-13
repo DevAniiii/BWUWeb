@@ -36,30 +36,6 @@ import {
   useSaveRoster,
 } from "@/lib/query/hooks";
 
-/**
- * Mark attendance.
- *
- * ## The interaction decisions, and why
- *
- * This is the screen a faculty member uses twice a week for every class, so the difference
- * between six seconds and twenty seconds matters over a term. Three choices follow from
- * that:
- *
- * 1. **Keyboard first.** `1`–`4` set present/absent/late/excused for the focused row; the
- *    rows are a list of buttons, so `Tab` and the arrow keys work. A faculty member can
- *    mark a class from the keyboard without touching the pointer.
- * 2. **"Mark all present" then correct exceptions** — which is how a register is actually
- *    taken. Starting from absent and marking attendees is the reverse of the real
- *    workflow.
- * 3. **Draft and submit are distinct.** A draft is invisible to students, so a half-checked
- *    roster can be saved and finished later. Submission asks for confirmation because it
- *    is the step that affects a student's standing.
- *
- * ## Unsaved changes
- *
- * The dirty state is derived from a diff against the server's marks rather than a flag, so
- * it cannot drift. It gates the save buttons and a `beforeunload` warning.
- */
 
 const DUPLICATE_KEY_ORDER: readonly AttendanceStatus[] = ["present", "absent", "late", "excused"];
 
@@ -72,36 +48,17 @@ export function MarkAttendanceScreen() {
   const structure = useAcademicStructure();
   const assignments = dashboard.data?.assignments ?? [];
 
-  /**
-   * The current term's date range.
-   *
-   * A class can only be held inside its term — the API enforces that, correctly, because
-   * a session outside the term would corrupt every attendance figure derived from it. The
-   * date field therefore defaults to a day that is actually valid rather than to today:
-   * a freshly seeded demonstration dataset has a term in the past, and defaulting to
-   * "today" made every submission fail with a rule violation that looked like a bug.
-   */
   const currentTerm = structure.data?.currentTerm ?? null;
   const termRange = currentTerm
     ? { start: currentTerm.startDate, end: currentTerm.endDate }
     : null;
 
-  /**
-   * The class is chosen in two steps: which intake, then which subject.
-   *
-   * A faculty member teaches the same subject to several intakes — Software Engineering to
-   * BCA 2024-A, 2024-B and 2024-C — so a single flat list of offerings is a list of nine
-   * near-identical rows. Splitting it into batch then subject matches how the timetable is
-   * read aloud ("second period with BCA 2024, Software Engineering") and removes the
-   * ambiguity about which cohort is being marked.
-   */
   const [batchId, setBatchId] = useState<string>("");
   const [offeringId, setOfferingId] = useState<string | null>(initialOffering);
   const [sessionId, setSessionId] = useState<string | null>(initialSession);
   const [date, setDate] = useState<string>(() => todayIso());
   const [dateInitialised, setDateInitialised] = useState(false);
 
-  /** The distinct intakes this faculty member teaches, with a stable label. */
   const batchOptions = useMemo(() => {
     const seen = new Map<string, string>();
     for (const assignment of assignments) {
@@ -114,7 +71,6 @@ export function MarkAttendanceScreen() {
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [assignments]);
 
-  /** The offerings inside the chosen intake, de-duplicated by subject and section. */
   const subjectOptions = useMemo(
     () =>
       assignments
@@ -126,7 +82,6 @@ export function MarkAttendanceScreen() {
     [assignments, batchId],
   );
 
-  /** Choosing an intake resets the subject, because the previous one may not be in it. */
   useEffect(() => {
     if (!batchId || subjectOptions.length === 0) return;
     const stillValid = subjectOptions.some((option) => option.value === offeringId);
@@ -137,7 +92,6 @@ export function MarkAttendanceScreen() {
   const [search, setSearch] = useState("");
   const [confirmSubmit, setConfirmSubmit] = useState(false);
 
-  // Default to the first intake, then to its first subject.
   useEffect(() => {
     if (batchId || batchOptions.length === 0) return;
     setBatchId(batchOptions[0]?.value ?? "");
@@ -148,14 +102,6 @@ export function MarkAttendanceScreen() {
     setOfferingId(subjectOptions[0]?.value ?? null);
   }, [offeringId, subjectOptions]);
 
-  /**
-   * The date is always today.
-   *
-   * A register may only be written on the day of its class, so there is nothing to clamp or
-   * choose — if today falls outside the academic term the API will refuse the submission
-   * with an explicit message, which is the honest outcome rather than silently moving the
-   * class to a date inside the term.
-   */
   useEffect(() => {
     if (dateInitialised) return;
     setDate(todayIso());
@@ -166,10 +112,6 @@ export function MarkAttendanceScreen() {
   const session = useAttendanceSession(sessionId);
   const save = useSaveRoster();
 
-  /**
-   * Seed the local marks from the server: from the session when one is loaded, otherwise
-   * defaulting everyone to present so "mark all present" is the starting point.
-   */
   useEffect(() => {
     if (session.data) {
       const next: Record<string, AttendanceStatus> = {};
@@ -188,7 +130,6 @@ export function MarkAttendanceScreen() {
     }
   }, [session.data, roster.data]);
 
-  /** Dirty means "differs from what the server has", not "the user clicked something". */
   const isDirty = useMemo(() => {
     const serverMarks: Record<string, AttendanceStatus> = {};
     if (session.data) {
@@ -260,7 +201,7 @@ export function MarkAttendanceScreen() {
             : "Draft saved. Students cannot see a draft.",
         );
       } catch {
-        // The global handler raised the message; the local marks survive so nothing is lost.
+        void 0;
       }
     },
     [offeringId, marks, session.data?.session.version, sessionId, date, slot, save],
@@ -308,7 +249,6 @@ export function MarkAttendanceScreen() {
         }
       />
 
-      {/* ————————————————————————————— class selector ————————————————————————————— */}
       <section aria-label="Class" className="rounded-[6px] border border-border bg-surface p-3">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[170px]">
@@ -320,7 +260,6 @@ export function MarkAttendanceScreen() {
               value={batchId}
               onValueChange={(value: string) => {
                 setBatchId(value);
-                // The subject belongs to a batch, so moving batch invalidates any open session.
                 setSessionId(null);
               }}
               options={batchOptions}
@@ -350,11 +289,6 @@ export function MarkAttendanceScreen() {
               id="class-date"
               type="date"
               value={date}
-              /**
-               * The register is same-day only: minimum and maximum are both today, so the
-               * picker offers no other date. The API enforces the same rule, which is what
-               * makes this a convenience rather than the boundary.
-               */
               min={todayIso()}
               max={todayIso()}
               disabled={Boolean(sessionId)}
@@ -375,9 +309,6 @@ export function MarkAttendanceScreen() {
               value={slot}
               disabled={Boolean(sessionId)}
               onChange={(event) => setSlot(event.target.value.slice(0, 20))}
-              // The period is part of the uniqueness key, which is what allows a
-              // legitimate second class on the same day while blocking an accidental
-              // duplicate of the same class.
               aria-describedby="slot-help"
             />
             <p id="slot-help" className="mt-1 text-[10.5px] text-muted-foreground">
@@ -400,7 +331,6 @@ export function MarkAttendanceScreen() {
         </div>
       </section>
 
-      {/* ————————————————————————————— roster ————————————————————————————— */}
       <section aria-labelledby="roster-heading">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 id="roster-heading" className="text-[13px] font-medium text-foreground">
@@ -417,8 +347,6 @@ export function MarkAttendanceScreen() {
             <Button variant="ghost" size="sm" onClick={() => setAll("absent")}>
               Mark all absent
             </Button>
-            {/* Tally as inline text, so the faculty member can see the register balance
-                before submitting without reading the whole list. */}
             <span className="ml-1 flex items-center gap-2 text-[11px] text-muted-foreground">
               {DUPLICATE_KEY_ORDER.map((status) => (
                 <span key={status} className="font-mono">
@@ -479,7 +407,6 @@ export function MarkAttendanceScreen() {
                           onClick={() =>
                             setMarks((current) => ({ ...current, [student.studentUserId]: status }))
                           }
-                          // The number is the keyboard shortcut advertised in the hint below.
                           title={`${ATTENDANCE_STATUS_LABELS[status]} (${statusIndex + 1})`}
                           className={cn(
                             "focus-ring min-w-[68px] px-2.5 py-1.5 text-[11.5px] transition-colors",

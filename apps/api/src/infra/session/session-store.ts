@@ -6,30 +6,6 @@ import type { KeyValueStore } from "../cache/store.js";
 import type { Logger } from "../logger.js";
 import { dependencyUnavailable } from "../errors/app-error.js";
 
-/**
- * Server-side session storage.
- *
- * Sessions live in Redis and are addressed by an opaque random identifier carried
- * in an HTTP-only cookie. This is a deliberate choice over stateless JWTs:
- *
- *  - **Revocation is immediate.** Suspending an account, changing a role, or
- *    forcing a sign-out takes effect on the next request because the session is
- *    looked up server-side. A JWT remains valid until it expires unless a denylist
- *    is introduced, at which point the JWT has all the costs of a session and none
- *    of the simplicity.
- *  - **No token is readable by JavaScript.** An XSS foothold cannot exfiltrate a
- *    long-lived credential; the cookie is `HttpOnly` and the attacker's script
- *    cannot read it.
- *  - **Role and permission changes propagate** without waiting for a token refresh.
- *
- * The cost is one Redis round trip per authenticated request. On the same network
- * that is well under a millisecond; the trade-off is documented in
- * docs/architecture/authentication.md together with the rejected alternative.
- *
- * Redis failure is fail-closed. When the session store is unreachable, requests
- * that require authentication are rejected with 503 rather than treated as
- * anonymous — an outage must never widen access.
- */
 
 export interface SessionRecord {
   readonly id: string;
@@ -37,14 +13,7 @@ export interface SessionRecord {
   readonly roles: UserRole[];
   readonly primaryRole: UserRole;
   readonly permissions: Permission[];
-  /**
-   * Incremented whenever the account's credentials or privileges change. A session
-   * whose version is behind the account's is rejected, which is how "sign out of
-   * all devices after a password change" is implemented without enumerating
-   * sessions.
-   */
   readonly tokenVersion: number;
-  /** Secret used to derive the CSRF token; never leaves the server. */
   readonly csrfSecret: string;
   readonly createdAt: number;
   lastSeenAt: number;
@@ -52,7 +21,6 @@ export interface SessionRecord {
   readonly ipAddress: string | null;
   readonly userAgent: string | null;
   readonly rememberMe: boolean;
-  /** Re-authentication marker, set when a sensitive action was last confirmed. */
   readonly privilegeVerifiedAt: number | null;
 }
 
@@ -72,17 +40,13 @@ export interface CreateSessionInput {
 export interface SessionStore {
   create(input: CreateSessionInput): Promise<SessionRecord>;
   get(sessionId: string): Promise<SessionRecord | null>;
-  /** Extends the idle window and records activity. Returns the updated record. */
   touch(sessionId: string, idleTtlSeconds: number, maxAbsoluteExpiryMs: number): Promise<SessionRecord | null>;
   destroy(sessionId: string): Promise<void>;
-  /** Revokes every session for an account, used after credential changes. */
   destroyAllForUser(userId: string): Promise<number>;
   listForUser(userId: string): Promise<SessionRecord[]>;
-  /** Removes this session's entry from the user index without touching others. */
   isAvailable(): Promise<boolean>;
 }
 
-/** Redis-backed implementation; the only one used outside tests. */
 export class RedisSessionStore implements SessionStore {
   constructor(
     private readonly store: KeyValueStore,
@@ -129,24 +93,15 @@ export class RedisSessionStore implements SessionStore {
     };
 
     await this.store.set(this.sessionKey(record.id), JSON.stringify(record), input.ttlSeconds);
-    // The index lets a password change revoke every device without a keyspace scan.
     await this.addToUserIndex(input.userId, record.id, input.ttlSeconds);
     return record;
   }
 
-  /**
-   * The user index is a Redis set. `KeyValueStore` deliberately exposes no set
-   * primitives, so the index is modelled as a JSON array under a single key with a
-   * bounded length. At realistic session counts per account (single digits) the
-   * read-modify-write cost is irrelevant, and it keeps the store contract minimal.
-   */
   private async addToUserIndex(userId: string, sessionId: string, ttlSeconds: number): Promise<void> {
     const key = this.userIndexKey(userId);
     const existing = await this.store.get(key);
     const ids: string[] = existing ? (JSON.parse(existing) as string[]) : [];
     if (!ids.includes(sessionId)) ids.push(sessionId);
-    // Bound the index so an attacker cannot grow it without limit by signing in
-    // repeatedly; the oldest entries are dropped and simply expire on their own.
     const bounded = ids.slice(-50);
     await this.store.set(key, JSON.stringify(bounded), Math.max(ttlSeconds, 86_400));
   }
@@ -166,8 +121,6 @@ export class RedisSessionStore implements SessionStore {
     try {
       return JSON.parse(raw) as SessionRecord;
     } catch {
-      // A corrupt record is treated as absent and removed, so it cannot wedge a
-      // client into a permanent error loop.
       this.logger.warn({ sessionId }, "discarding corrupt session record");
       await this.store.del([this.sessionKey(sessionId)]);
       return null;
@@ -183,7 +136,6 @@ export class RedisSessionStore implements SessionStore {
     if (!record) return null;
 
     const now = Date.now();
-    // The absolute lifetime is a hard ceiling; activity cannot extend past it.
     const remainingMs = Math.min(maxAbsoluteExpiryMs - now, idleTtlSeconds * 1000);
     if (remainingMs <= 0) {
       await this.destroy(sessionId);
@@ -222,14 +174,6 @@ export class RedisSessionStore implements SessionStore {
   }
 }
 
-/**
- * In-memory store for tests only.
- *
- * It is never selected in production: an in-process session store would make a
- * multi-replica deployment authenticate a user on one instance and reject them on
- * the next. The application refuses to start with this store outside
- * `NODE_ENV=test` or an explicit development override.
- */
 export class MemorySessionStore implements SessionStore {
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly byUser = new Map<string, Set<string>>();
@@ -311,7 +255,6 @@ export class MemorySessionStore implements SessionStore {
   }
 }
 
-/** 256 bits of entropy, URL-safe. Session ids are never guessable or sequential. */
 function randomSessionId(): string {
   return randomBytes(32).toString("base64url");
 }

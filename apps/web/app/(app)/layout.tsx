@@ -11,45 +11,11 @@ import { SidebarLinkClient } from "@/components/shell/sidebar-link";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { UserMenu } from "@/components/shell/user-menu";
 
-/**
- * The authenticated shell.
- *
- * ## Why the session is read on the server
- *
- * This is a Server Component, so the session is resolved before any HTML is sent. The
- * correct navigation for the account's role is therefore in the first frame — no flash
- * of a student sidebar for an administrator, and no client request before the shell can
- * paint.
- *
- * ## This is not a security boundary
- *
- * The redirect below is a usability affordance: it stops an unauthenticated visitor from
- * seeing an empty shell. **Every piece of data on every page is authorised by the API**,
- * which re-checks identity, permission and academic scope on each request. Defeating
- * this redirect would yield a shell and a page full of 401s.
- *
- * ## Layout
- *
- * A fixed rail plus a compact topbar, with the content column taking the remaining
- * width. The rail is absent below `md`, where a bottom bar takes over — a shrunk sidebar
- * is unusable on a phone, and the brief asks for a separate mobile interaction pattern
- * rather than a squeezed desktop one.
- */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await getServerSession();
 
-  /**
-   * The redirect below is the usability affordance, not the boundary: the API refuses every
-   * unauthenticated request regardless. See `proxy.ts` for why `/sign-in` deliberately does
-   * not bounce a stale cookie back here, which would otherwise form a redirect loop.
-   */
   if (!session) redirect("/sign-in");
 
-  /**
-   * A forced password change blocks the rest of the application. Enforcing it here
-   * rather than only in the API means the user is not left clicking through pages that
-   * will all refuse to load.
-   */
   if (session.user.mustChangePassword) redirect("/change-password");
 
   const sections = navSectionsForRole(session.user.primaryRole);
@@ -57,8 +23,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh bg-background">
-      {/* Skip link: the first tab stop on every page, so a keyboard user does not have
-          to traverse the entire navigation to reach the content. */}
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-[4px] focus:border focus:border-border-strong focus:bg-surface focus:px-3 focus:py-2 focus:text-[13px] focus:text-foreground"

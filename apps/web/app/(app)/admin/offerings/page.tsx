@@ -13,14 +13,6 @@ import { CreateDialog, type FieldDescriptor } from "@/components/admin/create-di
 import { coursesApi } from "@/lib/api/endpoints";
 import { useAcademicStructure, useCreateOffering } from "@/lib/query/hooks";
 
-/**
- * Course offerings.
- *
- * This is the join that everything transactional hangs off: a subject, a term, a section
- * and its instructors. Showing the instructor count and the roster size is what makes an
- * offering reviewable at a glance — an offering with no instructor cannot be marked, and an
- * offering with no students cannot be assessed.
- */
 export default function AdminOfferingsPage() {
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
@@ -33,11 +25,6 @@ export default function AdminOfferingsPage() {
   const structure = useAcademicStructure();
   const createOffering = useCreateOffering();
 
-  /**
-   * An offering needs a course, a term and a section. The section carries its programme and
-   * batch, which the API derives server-side — the form therefore asks for the three things
-   * an administrator actually chooses and nothing redundant.
-   */
   const courseQuery = useQuery({
     queryKey: ["admin", "courses", "for-offering"],
     queryFn: () => coursesApi.list({ pageSize: 200 }),

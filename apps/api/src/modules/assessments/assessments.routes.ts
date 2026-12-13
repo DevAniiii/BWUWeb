@@ -32,22 +32,6 @@ import { principalOf, type Deps } from "../module-deps.js";
 
 import { createAssessmentsService } from "./assessments.service.js";
 
-/**
- * Internal assessment routes.
- *
- * Every handler is a thin adapter: read validated input, call one service method,
- * shape the envelope. No authorisation decision, no business rule and no database
- * access lives here, which is what keeps the permission table and the service
- * contract sufficient to reason about the module's behaviour.
- *
- * Middleware order is uniform:
- *
- *     requireCsrf (mutations) → authenticate → requirePermission → validator → handler
- *
- * The two student endpoints derive the student's identity from `req.auth.userId`
- * **only**. They accept no student identifier at all, so there is no parameter an
- * attacker could change to read someone else's marks.
- */
 
 const resultParamSchema = idParamSchema.extend({ studentUserId: objectIdSchema });
 const offeringParamSchema = z.object({ offeringId: objectIdSchema });
@@ -59,7 +43,6 @@ export function createAssessmentsRouter(deps: Deps): Router {
   const readAny = deps.requirePermission("assessment:read:any");
   const canDefine = deps.requirePermission("assessment:define");
 
-  // ————————————————————————— Definitions —————————————————————————
 
   router.get(
     "/assessments",
@@ -92,8 +75,6 @@ export function createAssessmentsRouter(deps: Deps): Router {
     },
   );
 
-  // ————————————————————————— Offering-scoped routes —————————————————————————
-  // Registered before the `/:id` routes so the literal segments always win.
 
   router.get(
     "/assessments/offerings/:offeringId/report",
@@ -114,7 +95,6 @@ export function createAssessmentsRouter(deps: Deps): Router {
     async (req: Request, res: Response): Promise<void> => {
       const { offeringId } = paramsOf<{ offeringId: string }>(req);
       const file = await service.exportMarks(offeringId, principalOf(req));
-      // A download, not an envelope: the client writes the bytes straight to disk.
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="${file.fileName}"`);
       res.setHeader("Cache-Control", "no-store");
@@ -159,7 +139,6 @@ export function createAssessmentsRouter(deps: Deps): Router {
     },
   );
 
-  // ————————————————————————— Marks grid and results —————————————————————————
 
   router.get(
     "/assessments/:id/results",
@@ -248,13 +227,7 @@ export function createAssessmentsRouter(deps: Deps): Router {
     },
   );
 
-  // ————————————————————————— Student self-service —————————————————————————
 
-  /**
-   * `req.auth.userId` is the only source of the student's identity on these two
-   * routes. There is deliberately no student identifier in the path or the query,
-   * so a student cannot read another student's marks by editing a parameter.
-   */
   router.get(
     "/me/assessments",
     deps.authenticate,

@@ -1,25 +1,3 @@
-/**
- * Index creation.
- *
- * Indexes are declared on the schemas, so this script does not restate them — it
- * asks Mongoose to materialise whatever each model declares and reports the result.
- * Declaring them twice would guarantee drift; asking the models keeps a single source
- * of truth.
- *
- * Why this is a separate, explicit step rather than `autoIndex`:
- *
- *  - Building an index on a populated collection is a foreground operation on older
- *    servers and competes for I/O. It belongs in a deployment window, not in a
- *    rolling restart where five replicas would each try it at once.
- *  - `autoIndex` is disabled in production for exactly that reason (see
- *    `infra/mongo.ts`), so a deployment that forgot this step would silently run
- *    without its indexes — the failure mode being a collection scan on the hottest
- *    query in the product.
- *
- * Usage:
- *   pnpm --filter @ams/api db:indexes            # create only what is missing
- *   pnpm --filter @ams/api db:indexes -- --drop  # drop and rebuild (destructive)
- */
 
 import { config as loadDotenv } from "dotenv";
 
@@ -34,13 +12,6 @@ const logger = createLogger(env);
 
 const shouldDrop = process.argv.includes("--drop");
 
-/**
- * Importing a model registers it with Mongoose, which is what makes
- * `syncIndexes`/`createIndexes` able to see it. The list is explicit rather than a
- * dynamic directory scan so that a new model must be added here deliberately — a
- * model that is never loaded is a model whose indexes are never created, and that is
- * worth being forced to notice.
- */
 async function loadModels(): Promise<Array<{ name: string; model: import("mongoose").Model<unknown> }>> {
   const [
     users,
@@ -80,9 +51,6 @@ async function loadModels(): Promise<Array<{ name: string; model: import("mongoo
 
   const models: Array<{ name: string; model: import("mongoose").Model<unknown> }> = [];
   const register = (candidate: unknown): void => {
-    // A Mongoose model is a *callable* function, not a plain object, so a
-    // `typeof === "object"` guard rejects every model and the script silently reports
-    // that nothing was registered. Duck-typing on the model API is the correct check.
     if (!candidate || (typeof candidate !== "object" && typeof candidate !== "function")) return;
     const model = candidate as import("mongoose").Model<unknown>;
     if (typeof model.modelName !== "string" || typeof model.createIndexes !== "function") return;
@@ -102,7 +70,6 @@ async function loadModels(): Promise<Array<{ name: string; model: import("mongoo
   register(assessments.AssessmentRevisionModel);
   for (const candidate of Object.values(audit as Record<string, unknown>)) register(candidate);
   for (const candidate of Object.values(settings as Record<string, unknown>)) register(candidate);
-  // Timetable, class occurrences and the academic calendar.
   register(timetable.TimetableEntryModel);
   register(timetable.CalendarEntryModel);
   register(occurrences.ClassOccurrenceModel);
@@ -135,24 +102,12 @@ async function main(): Promise<void> {
         await model.collection.dropIndexes();
         logger.warn({ model: name, collection }, "dropped all indexes");
       }
-      // `createIndexes` is idempotent: an existing index with the same specification
-      // is left alone, so this is safe to run on every deploy.
       await model.createIndexes();
-      // `Model.createIndexes` resolves void in Mongoose 9, so the index count is read
-      // from the collection afterwards rather than from its return value.
       const indexCount = (await model.collection.indexes()).length;
       created += indexCount;
       logger.info({ model: name, collection }, "indexes synchronised");
     } catch (error) {
       failed += 1;
-      /**
-       * A failure here is serious — it usually means an existing index conflicts with
-       * the declared specification (for example a non-unique index where the schema
-       * now declares `unique`). It is reported per model and the script exits
-       * non-zero, because a deployment that silently ran without a uniqueness
-       * guarantee would allow exactly the duplicate records the constraint exists to
-       * prevent.
-       */
       const driverCode = (error as { code?: number }).code;
       const hint =
         driverCode === 85 || driverCode === 86

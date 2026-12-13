@@ -8,13 +8,6 @@ import { Providers } from "./providers";
 
 import "./globals.css";
 
-/**
- * The root layout.
- *
- * Three things happen here and nowhere else: the fonts are attached, the theme is
- * resolved before the first paint, and the session is read once on the server so
- * the shell does not have to fetch it again on the client.
- */
 
 const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME ?? "Academic Management System";
 
@@ -26,7 +19,6 @@ export const metadata: Metadata = {
   description:
     "Attendance, internal assessment and academic records for students, faculty and administrators.",
   applicationName: APP_NAME,
-  // An authenticated institutional system must never appear in a search index.
   robots: { index: false, follow: false, nocache: true },
   formatDetection: { telephone: false, email: false, address: false },
   referrer: "strict-origin-when-cross-origin",
@@ -42,11 +34,6 @@ export const viewport: Viewport = {
   ],
 };
 
-/**
- * The session is a cookie, so every route is request-dependent. Declaring that
- * explicitly avoids a build-time prerender that would only be discarded at
- * request time.
- */
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({
@@ -64,16 +51,6 @@ export default async function RootLayout({
       className={`${GeistSans.variable} ${GeistMono.variable}`}
     >
       <head>
-        {/*
-          Runs before the first paint so `<html class="dark">` is already set and
-          there is no flash of the wrong theme.
-
-          This is the application's only `dangerouslySetInnerHTML`. It is safe by
-          construction: the injected value is a compile-time constant from
-          `lib/theme.ts`, not data from the API or from a user. Nothing rendered
-          from an API payload ever uses `dangerouslySetInnerHTML` — see the
-          announcements detail view, which renders the body as text.
-        */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-dvh bg-background font-sans text-foreground antialiased">

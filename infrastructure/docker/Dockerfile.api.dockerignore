@@ -1,18 +1,6 @@
-# Build context for the AMS images: the repository root.
-#
-# Only manifests, sources and build configuration may reach the image. This file
-# is used by BuildKit as the Dockerfile-specific ignore file
-# (infrastructure/docker/Dockerfile.<service>.dockerignore) and excludes more
-# than a root .dockerignore would, because the images build from the root
-# context.
-#
-# Never ignore infrastructure/docker or infrastructure/scripts: the Dockerfiles
-# copy the entrypoint and wait-for helper from them.
 
-# Dependencies are re-created from pnpm-lock.yaml inside the image.
 **/node_modules
 
-# Build output is produced inside the image.
 **/dist
 **/build
 **/.next
@@ -20,7 +8,6 @@
 **/*.tsbuildinfo
 **/next-env.d.ts
 
-# Test and tooling artefacts.
 **/coverage
 **/playwright-report
 **/test-results
@@ -31,17 +18,14 @@
 **/.turbo
 **/.cache
 
-# Local data must never be copied into an image.
 infrastructure/backups
 infrastructure/data
 tmp
 
-# Secrets.
 **/.env
 **/.env.local
 **/.env.*.local
 
-# Not part of any image build.
 .git
 .github
 docs

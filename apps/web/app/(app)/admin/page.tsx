@@ -9,20 +9,6 @@ import { QueryErrorState } from "@/components/states/query-error";
 import { useAdminDashboard } from "@/lib/query/hooks";
 import { formatPercentage, formatRelative } from "@/lib/format";
 
-/**
- * The administrator overview.
- *
- * ## A worklist, not a scoreboard
- *
- * The page answers two questions in order: *is anything wrong?* and *what is waiting for
- * me?* Institution totals are shown, but as a single line of figures rather than a grid of
- * tiles — an administrator does not need to be told how many students exist every time
- * they sign in, they need to know that nine correction requests are pending and three
- * background jobs have failed.
- *
- * Every queue links to the screen that clears it. A number that cannot be acted on is
- * decoration.
- */
 export default function AdminOverviewPage() {
   const dashboard = useAdminDashboard();
 
@@ -55,7 +41,6 @@ export default function AdminOverviewPage() {
         meta={<span>{data.counts.students} students · {data.counts.faculty} faculty</span>}
       />
 
-      {/* Institution totals as one line of labelled figures. */}
       <section aria-label="Institution totals" className="rounded-[6px] border border-border bg-surface">
         <dl className="flex flex-wrap divide-border sm:divide-x">
           {[

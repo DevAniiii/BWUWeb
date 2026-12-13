@@ -14,13 +14,6 @@ import {
   useCreateStudent,
 } from "@/lib/query/hooks";
 
-/**
- * Student accounts.
- *
- * Search is server-side and debounced by the query key, so typing does not fire a request
- * per keystroke and the browser never holds an unfiltered list. The table is deliberately
- * narrow: this is an index to find one student, and the detail belongs on their record.
- */
 export default function AdminStudentsPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -32,12 +25,6 @@ export default function AdminStudentsPage() {
   const structure = useAcademicStructure();
   const createStudent = useCreateStudent();
 
-  /**
-   * The placement selects are fed from the live structure, so a student cannot be created
-   * into a programme or section that does not exist. They stay empty until the structure
-   * loads, which is why the create button is disabled rather than opening a form whose
-   * selects have nothing in them.
-   */
   const programmeOptions = (structure.data?.programmes ?? []).map((entry) => ({
     value: entry.id,
     label: `${entry.code} — ${entry.name}`,

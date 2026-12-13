@@ -26,40 +26,9 @@ import {
 } from "../../infra/serialisation.js";
 import type { SessionRecord } from "../../infra/session/session-store.js";
 
-/**
- * Document → DTO conversion for the account and profile collections.
- *
- * Two rules hold for every function here, and both are security controls rather
- * than style:
- *
- *  1. **Nothing is spread.** Every field is named explicitly, so a column added to
- *     a schema later — an internal note, a hash, a reset marker — cannot reach the
- *     network by accident. `passwordHash` is `select: false` on the model, but
- *     relying on that alone would be a single point of failure.
- *  2. **Values are coerced, not cast.** A status read from an older document is
- *     validated against the shared enum before it is put in a DTO. Returning an
- *     off-catalogue status would make a Zod-validated client reject the whole
- *     payload.
- *
- * The input types are structural rather than Mongoose document types so that both
- * a hydrated document and a projected `lean()` result can be serialised — list
- * endpoints use projections and must not have to hydrate a full document.
- */
 
 type DateLike = Date | string | number | null | undefined;
 
-/**
- * The account document as this module actually writes it.
- *
- * `user.model.ts` is a frozen contract owned by the composition root and derives
- * its document type with `InferSchemaType` through the shared, widened
- * `SchemaOptions`. That inference collapses to `{}` (the same defect is visible in
- * the academic models), which means the model's declared type has no fields even
- * though the runtime schema has all of them. Rather than modify a file this module
- * does not own, the shape is restated here and the model is narrowed to it once, in
- * `users.service.ts`. If the two ever disagree, the write paths here stop
- * type-checking — which is exactly the alarm we want.
- */
 export interface UserRecord {
   _id: Types.ObjectId;
   email: string;
@@ -139,7 +108,6 @@ export interface SerialisableFacultyProfile {
   readonly updatedAt?: DateLike;
 }
 
-/** The resolved principal returned by `usersService.loadPrincipal`. */
 export interface SerialisablePrincipal {
   readonly user: SerialisableUser;
   readonly studentProfile: SerialisableStudentProfile | null;
@@ -150,7 +118,6 @@ export interface SerialisablePrincipal {
 export interface AccountSerialisationOptions {
   readonly studentProfile?: SerialisableStudentProfile | null;
   readonly facultyProfile?: SerialisableFacultyProfile | null;
-  /** The effective permission set, already resolved by the service. */
   readonly permissions: readonly Permission[];
 }
 
@@ -170,7 +137,6 @@ const STUDENT_PROFILE_STATUS_SET = new Set<string>([
 ]);
 const FACULTY_PROFILE_STATUS_SET = new Set<string>(["active", "archived"]);
 
-/** Coerces a stored status onto the shared enum, falling back to the safe default. */
 export function asAccountStatus(value: unknown): AccountStatus {
   return ACCOUNT_STATUS_SET.has(String(value)) ? (value as AccountStatus) : "invited";
 }
@@ -187,11 +153,6 @@ function asFacultyStatus(value: unknown): FacultyProfileDto["status"] {
     : "archived";
 }
 
-/**
- * The role list is never empty in a valid account, but the DTO contract requires at
- * least one role, so an account whose roles were corrupted falls back to its
- * primary role (or `student`) rather than producing a payload the client rejects.
- */
 function asUserRoles(values: unknown, primaryRole: string | null | undefined): UserRole[] {
   const roles = Array.isArray(values)
     ? values.filter((value): value is UserRole => USER_ROLE_SET.has(String(value)))
@@ -220,13 +181,6 @@ function toPermissionList(values: unknown): Permission[] {
   return result;
 }
 
-/**
- * A named reference, or null when the reference was not populated.
- *
- * `toNamedRef` will happily build a placeholder from a bare ObjectId, which would
- * render as an empty label in the UI. A reference that was only stored as an id is
- * reported as absent instead, so the client can request the detail record.
- */
 function toNamedRefOrNull(value: unknown): NamedRefDto | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as { code?: unknown; name?: unknown; title?: unknown };
@@ -296,8 +250,6 @@ export function toAccountDto(
   options: AccountSerialisationOptions,
 ): AccountDto {
   const roles = asUserRoles(user.roles, user.primaryRole);
-  // Typed against the DTO contract rather than the loose input shape, so the
-  // serialiser cannot emit an override list the shared schema would reject.
   const overrides: AccountDto["permissionOverrides"] = {
     granted: toPermissionList(user.permissionOverrides?.granted),
     revoked: toPermissionList(user.permissionOverrides?.revoked),
@@ -322,13 +274,6 @@ export function toAccountDto(
   };
 }
 
-/**
- * The principal as the client sees it.
- *
- * Names of the academic containers (department, programme, section) are taken from
- * the populated reference when it is available, and only then from `extras`. That
- * order matters: a caller cannot accidentally override what the database says.
- */
 export function toSessionUserDto(
   principal: SerialisablePrincipal,
   extras: SessionUserExtras = {},
@@ -369,22 +314,10 @@ export function toSessionUserDto(
   };
 }
 
-/**
- * A stable public identifier for one session.
- *
- * `authSessionDtoSchema.id` is an ObjectId-shaped string, which a raw session id is
- * not: session identifiers are 256-bit base64url secrets and must never be returned
- * to a client, logged, or used as a handle in a URL. The public id is therefore a
- * truncated SHA-256 of the real id — 96 bits, which is far beyond any collision
- * concern within one account's session list and reveals nothing about the secret.
- * The service resolves a public id back to a session by hashing the account's own
- * live sessions, so a public id is only ever meaningful for its owning account.
- */
 export function sessionPublicId(sessionId: string): string {
   return sha256Hex(`ams:session:${sessionId}`).slice(0, 24);
 }
 
-/** One live session, as listed on the account's security page. */
 export function toAuthSessionDto(record: SessionRecord, currentSessionId?: string): AuthSessionDto {
   return {
     id: sessionPublicId(record.id),
@@ -397,5 +330,4 @@ export function toAuthSessionDto(record: SessionRecord, currentSessionId?: strin
   };
 }
 
-/** Exported for modules that embed a compact user reference in a list payload. */
 export { toUserRef };

@@ -10,28 +10,13 @@ import type {
 
 import { requireIso, toCalendarDate, toId, toNamedRef } from "../../infra/serialisation.js";
 
-/**
- * Academic structure document → DTO mapping.
- *
- * Documents are never serialised directly: this layer is the allow-list of fields
- * that may cross the network, so a field added to a schema for internal use stays
- * internal until it is deliberately added here too. Named references are rendered
- * from a *populated* document when one was provided and fall back to the raw
- * identifier otherwise, which is why every ref-bearing DTO field is nullable.
- */
 
-/** Minimal structural view of a populated reference (department, programme, batch…). */
 export interface RefSource {
   readonly _id?: unknown;
   readonly code?: unknown;
   readonly name?: unknown;
 }
 
-/**
- * A faculty reference. The same slot may be populated from `users` (which carries
- * `name`) or from `faculty_profiles` (which carries `fullName`/`employeeCode`), so
- * both shapes are normalised here instead of at each call site.
- */
 export function toFacultyRef(value: unknown): NamedRefDto | null {
   if (!value || typeof value !== "object") return null;
   const doc = value as {
@@ -204,11 +189,6 @@ export interface SectionSource {
   readonly updatedAt?: Date;
 }
 
-/**
- * `studentCount` is computed by the API from `student_profiles` rather than
- * stored, so it is passed in explicitly — a section document alone cannot answer
- * "how full is this section?" without risking a stale denormalised number.
- */
 export function serialiseSection(doc: SectionSource, studentCount = 0): SectionDto {
   return {
     id: toId(doc._id),

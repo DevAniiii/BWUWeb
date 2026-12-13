@@ -8,17 +8,6 @@ import { QueryErrorState } from "@/components/states/query-error";
 import { useAttendanceReport, useFacultyDashboard } from "@/lib/query/hooks";
 import { formatPercentage } from "@/lib/format";
 
-/**
- * Course-level attendance report.
- *
- * Table-first, because every value here is a number a faculty member compares across
- * students; a chart of the same data would be read once and could not be sorted or
- * copied into a spreadsheet.
- *
- * The distribution bar is the single exception: four proportions of one whole are easier
- * to judge as a segmented line than as four percentages, so it earns its place — and the
- * numbers are printed beside it so the bar is redundant rather than load-bearing.
- */
 export default function FacultyReportsPage() {
   const dashboard = useFacultyDashboard();
   const assignments = dashboard.data?.assignments ?? [];

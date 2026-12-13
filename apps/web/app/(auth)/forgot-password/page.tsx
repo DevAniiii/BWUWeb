@@ -12,13 +12,6 @@ import { Button, Field, Input } from "@ams/ui";
 import { ApiError } from "@/lib/api/client";
 import { useForgotPassword } from "@/lib/query/hooks";
 
-/**
- * Request a password reset.
- *
- * The confirmation is identical whether or not the address exists. The API behaves that
- * way so the endpoint cannot be used to enumerate institutional accounts; a page that
- * said "no account with that address" would undo that with one line of copy.
- */
 type FormValues = z.input<typeof forgotPasswordRequestSchema>;
 
 export default function ForgotPasswordPage() {

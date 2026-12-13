@@ -7,31 +7,6 @@ import type { z } from "zod";
 
 import { Button, Field, Input, Select, AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ams/ui";
 
-/**
- * A create dialog driven by a field descriptor list.
- *
- * ## Why one component instead of a bespoke form per entity
- *
- * The administrator portal needs create forms for ten entities — department, programme,
- * academic year, term, batch, section, course, offering, student, faculty. Written
- * individually that is ten near-identical files, ten chances to forget `aria-invalid`, and
- * ten places a new validation rule has to be added.
- *
- * The differences between those forms are genuinely only: which fields, what type each is,
- * and which of them are selects fed by another entity. Those are data, so they are declared
- * as descriptors and this component renders them.
- *
- * What it does **not** do is hide the schema. Each caller passes its own Zod schema, and the
- * resolver is built from it, so the form is exactly as strict as the API. The descriptors
- * only control presentation.
- *
- * ## Error handling
- *
- * Field-level issues returned by the API (`error.issues`) are mapped back onto the
- * matching control by `path`, so a server-side rule that the client cannot check — a
- * duplicate code, a section that does not belong to the batch — points at the field that
- * caused it rather than appearing as a banner.
- */
 
 export type FieldKind = "text" | "number" | "date" | "select" | "email" | "tel" | "password";
 
@@ -41,10 +16,8 @@ export interface FieldDescriptor {
   readonly kind: FieldKind;
   readonly required?: boolean;
   readonly placeholder?: string;
-  /** One line under the control, for a value whose format is not obvious. */
   readonly help?: string;
   readonly options?: ReadonlyArray<{ value: string; label: string }>;
-  /** Hides the control until another field has a value, e.g. section depends on batch. */
   readonly showWhen?: (values: Record<string, unknown>) => boolean;
 }
 
@@ -57,12 +30,7 @@ export interface CreateDialogProps<TSchema extends z.ZodObject<z.ZodRawShape>> {
   readonly fields: readonly FieldDescriptor[];
   readonly defaultValues?: Partial<z.input<TSchema>>;
   readonly submitLabel: string;
-  /**
-   * Performs the create. Throwing is how a failure is reported: the message is shown
-   * inline and the dialog stays open with the user's input intact.
-   */
   readonly onSubmit: (values: z.output<TSchema>) => Promise<void>;
-  /** Rendered above the buttons after a successful create, e.g. a generated password. */
   readonly notice?: ReactNode;
 }
 
@@ -84,13 +52,7 @@ export function CreateDialog<TSchema extends z.ZodObject<z.ZodRawShape>>({
   type Values = z.input<TSchema>;
 
   const form = useForm<Values, unknown, z.output<TSchema>>({
-    // The schema is the single source of validation truth; nothing here relaxes it.
     resolver: zodResolver(schema),
-    /**
-     * The cast is confined to this one argument. React Hook Form wants a deeply-partial
-     * default object, while a Zod input type is the full shape; the difference is only in
-     * optionality, and the schema validates whatever is supplied on submit.
-     */
     defaultValues: (defaultValues ?? {}) as never,
     mode: "onSubmit",
   });
@@ -149,8 +111,6 @@ export function CreateDialog<TSchema extends z.ZodObject<z.ZodRawShape>>({
                     id={field.name}
                     aria-label={field.label}
                     value={(watchAll[field.name] as string | undefined) ?? ""}
-                    // An empty value means "not chosen"; the schema decides whether that
-                    // is acceptable, so the form does not pre-select a real record.
                     onValueChange={(value: string) => form.setValue(field.name as Path<Values>, value as never, { shouldValidate: true })}
                     options={[{ value: "", label: "Select…" }, ...(field.options ?? [])]}
                   />
@@ -205,7 +165,6 @@ export function CreateDialog<TSchema extends z.ZodObject<z.ZodRawShape>>({
   );
 }
 
-/** Normalises a thrown value into a message plus field-addressed issues. */
 function describe(error: unknown): {
   message: string;
   issues: ReadonlyArray<{ path: string; message: string }>;
