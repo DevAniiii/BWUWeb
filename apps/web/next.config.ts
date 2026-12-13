@@ -22,7 +22,12 @@ import type { NextConfig } from "next";
  * Both are therefore rejected at build time, with the value and the reason, rather than
  * shipping a deployment that cannot work.
  */
-const RAW_API_ORIGIN = process.env.API_ORIGIN ?? null;
+/**
+ * A trailing slash would produce `//api/...` when concatenated onto the rewrite destination,
+ * which Vercel answers with a redirect rather than forwarding the request. Trimming is
+ * friendlier than rejecting, because the value is otherwise correct.
+ */
+const RAW_API_ORIGIN = (process.env.API_ORIGIN ?? null)?.replace(/\/+$/, "") ?? null;
 const IS_PRODUCTION_BUILD = process.env.NODE_ENV === "production";
 
 /**
