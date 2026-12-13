@@ -1,0 +1,5 @@
+# This deployment only serves the AMS API. There is no public site to index.
+# Vercel's "Other" framework preset also requires a non-empty static output
+# directory here, otherwise the build fails with STATIC_BUILD_NO_OUT_DIR.
+User-agent: *
+Disallow: /

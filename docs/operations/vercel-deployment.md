@@ -28,8 +28,11 @@ Two Vercel projects, deployed from the **same repository**.
 | Install Command | *leave blank* — supplied by `vercel.json` |
 | Output Directory | *leave blank* |
 
-`apps/api/vercel.json` already contains the build and install commands, and declares the
-catch-all function `api/[...path].js`.
+`apps/api/vercel.json` already contains the build and install commands, declares the
+catch-all function `api/[...path].js`, and points the output directory at `public/`.
+That directory contains only a placeholder `robots.txt`: Vercel's **Other** preset
+requires a non-empty static output directory even when the deployment is functions-only,
+and fails with `STATIC_BUILD_NO_OUT_DIR` if it is missing.
 
 ### Environment variables for the API project
 

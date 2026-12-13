@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
+  "outputDirectory": "public",
   "buildCommand": "cd ../.. && corepack enable && pnpm install --frozen-lockfile && pnpm --filter @ams/contracts build && pnpm --filter @ams/domain build && pnpm --filter @ams/api build",
   "installCommand": "cd ../.. && corepack enable && pnpm install --frozen-lockfile",
   "functions": {
