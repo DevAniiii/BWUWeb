@@ -1,7 +1,20 @@
 import cookieParser from "cookie-parser";
 import cors, { type CorsOptions } from "cors";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
-import helmet from "helmet";
+import * as helmetModule from "helmet";
+
+/**
+ * `helmet` is a CommonJS module whose export is a function, and it also carries a `default`
+ * self-reference. Importing the namespace and unwrapping it explicitly works whether or not
+ * the consuming tsconfig enables `esModuleInterop`.
+ *
+ * That matters in practice: `import helmet from "helmet"` type-checks locally only because
+ * this workspace sets `esModuleInterop`, and Vercel's deployment type check does not — it
+ * saw the namespace and failed with "This expression is not callable" (TS2349), blocking the
+ * build. Being explicit here removes the dependency on a compiler flag.
+ */
+const helmet = ((helmetModule as unknown as { default?: unknown }).default ??
+  helmetModule) as (options?: Record<string, unknown>) => import("express").RequestHandler;
 
 import { CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, } from "@ams/contracts";
 

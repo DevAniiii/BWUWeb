@@ -465,7 +465,14 @@ export function createAssessmentsService(deps: Deps): AssessmentsService {
   }
 
   async function resolveScheme(offeringId: string): Promise<ResolvedScheme> {
-    const offering = (await CourseOfferingModel.findOne({ _id: offeringId }).lean()) as OfferingRaw | null;
+    /**
+     * `as unknown as` rather than a direct cast: a Mongoose lean document is a hydrated
+     * model type, not the narrow read shape, and the two do not structurally overlap enough
+     * for a direct assertion. TypeScript is right to refuse it — the conversion is only sound
+     * because the projection below reads exactly the fields `OfferingRaw` declares.
+     */
+    const offering = (await CourseOfferingModel.findOne({ _id: offeringId })
+      .lean()) as unknown as OfferingRaw | null;
     if (!offering) throw notFound("Course offering", offeringId);
     return resolveSchemeFor({
       id: toId(offering._id),

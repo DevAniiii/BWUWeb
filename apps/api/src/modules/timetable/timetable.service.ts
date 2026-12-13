@@ -129,8 +129,17 @@ export interface CalendarView {
 const DEFAULT_UTC_OFFSET_MINUTES = 330;
 
 export function createTimetableService(deps: Deps): TimetableService {
+  /**
+   * A hex string as an `ObjectId`, or null.
+   *
+   * `toIdOrNull` returns the canonical hex string; casting that to `ObjectId` is a lie
+   * TypeScript refuses without `unknown` in between, and it is right to. The cast is sound
+   * only because every caller uses the result purely as a query value, where Mongoose casts
+   * the string back. Going through `unknown` makes that reasoning explicit instead of
+   * hiding it in a direct assertion.
+   */
   function oid(value: string | null | undefined): Types.ObjectId | null {
-    return toIdOrNull(value) as Types.ObjectId | null;
+    return toIdOrNull(value) as unknown as Types.ObjectId | null;
   }
 
   function dateKey(date: Date): string {
