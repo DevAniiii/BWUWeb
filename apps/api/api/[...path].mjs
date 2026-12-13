@@ -20,7 +20,13 @@
  * bundle at request time. The application itself remains TypeScript, type-checked and bundled
  * by tsup.
  *
- * It uses ESM because the package is `"type": "module"`; `module.exports` would not exist.
+ * The extension is `.mjs`, not `.js`, and that is deliberate. The package declares
+ * `"type": "module"`, and Vercel's function loader resolves a bare `.js` inside `api/` as
+ * CommonJS unless it is told otherwise — so the file parsed as CommonJS, hit the `export
+ * default` statement, and failed to register as a function at all. The result was a plain
+ * `NOT_FOUND` from Vercel's router for every path, including `/`, which looks exactly like a
+ * routing mistake and hides the real cause. `.mjs` is unambiguously an ES module, so the
+ * loader cannot misclassify it.
  *
  * ## Why the import is dynamic
  *
