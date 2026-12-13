@@ -3,7 +3,7 @@
   "installCommand": "corepack enable && MONGOMS_DISABLE_POSTINSTALL=1 pnpm -C ../.. install --frozen-lockfile",
   "buildCommand": "corepack enable && MONGOMS_DISABLE_POSTINSTALL=1 pnpm -C ../.. install --frozen-lockfile && pnpm -C ../.. --filter @ams/contracts build && pnpm -C ../.. --filter @ams/domain build && pnpm -C ../.. --filter @ams/api build",
   "functions": {
-    "api/[...path].mjs": {
+    "api/*.mjs": {
       "memory": 1024,
       "maxDuration": 60,
       "includeFiles": "{dist/**,node_modules/@node-rs/**}"
