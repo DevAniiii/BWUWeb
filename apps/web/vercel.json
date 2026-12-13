@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "pnpm install --frozen-lockfile --filter \"@ams/web...\"",
+  "buildCommand": "pnpm run vercel-build"
+}
