@@ -1,10 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": null,
   "installCommand": "corepack enable && pnpm -C ../.. install --frozen-lockfile",
   "buildCommand": "corepack enable && pnpm -C ../.. install --frozen-lockfile && pnpm -C ../.. --filter @ams/contracts build && pnpm -C ../.. --filter @ams/domain build && pnpm -C ../.. --filter @ams/api build",
   "functions": {
-    "api/[...path].js": {
+    "api/[...path].mjs": {
       "memory": 1024,
       "maxDuration": 60,
       "includeFiles": "{dist/**,node_modules/@node-rs/**}"
