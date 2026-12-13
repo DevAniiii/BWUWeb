@@ -2,9 +2,8 @@
   "name": "@ams/api",
   "version": "1.0.0",
   "private": true,
-  "description": "AMS API — Express modular monolith serving the student, faculty and administrator portals.",
+  "description": "AMS API \u2014 Express modular monolith serving the student, faculty and administrator portals.",
   "type": "module",
-  "main": "./dist/main.js",
   "exports": {
     ".": "./src/container.ts",
     "./container": "./src/container.ts",
