@@ -88,6 +88,7 @@ Press **Deploy**.
 | `ERR_PNPM_OUTDATED_LOCKFILE` | `pnpm-lock.yaml` is not committed or is stale — run `pnpm install` and push |
 | `Cannot find module '@ams/contracts'` | the build command was overridden and lost the package build order |
 | `Module not found: dist/serverless.js` | the build command did not run `@ams/api build` |
+| `Using src/app.ts as the root entrypoint` / `/var/task/main.js` / `Cannot use import statement outside a module` | **Framework Preset is Node**, not Other. Choose **Other**; `vercel.json` also pins `"framework": null` |
 
 ---
 
@@ -176,8 +177,13 @@ Open <https://bwu-web.vercel.app>.
 | Faculty | `bwufaculty0123@brainwareuniversity.ac.in` | `AmsSeed!2026#Demo` |
 | Registrar | `registrar@brainwareuniversity.ac.in` | `AmsSeed!2026#Demo` |
 
-If sign-in fails with **`DEPENDENCY_UNAVAILABLE`**, the API reached Vercel but could not reach
-Redis. Check the API project's function logs — the Redis host, port or password is wrong.
+If sign-in fails with **`DEPENDENCY_UNAVAILABLE`**, read the API project's function logs.
+
+| Log line | Cause |
+|---|---|
+| `MONGODB_URI: Invalid input: expected string, received undefined` | no production environment variables were added — complete step 1 and redeploy |
+| `invalid IP address: true` (older build) | `TRUST_PROXY=true` was passed to Express as a string; the current code handles it, redeploy the latest commit |
+| connection refused / timeout | the Redis or Atlas host, port, password or IP allowlist is wrong |
 
 ---
 
@@ -187,18 +193,25 @@ You do not need to create any of this; it is committed.
 
 | File | Purpose |
 |---|---|
-| `apps/api/vercel.json` | build/install commands and the function definition |
-| `apps/api/api/[...path].js` | the catch-all function entry — loads the built bundle |
+| `apps/api/vercel.json` | pins the Other preset, supplies build/install commands, and rewrites `/api/*` |
+| `apps/api/api/index.mjs` | the single function entry — loads the built bundle |
 | `apps/api/src/serverless.ts` | builds the Express app once per warm instance |
 | `apps/web/vercel.json` | build/install commands for Next.js |
 | `apps/web/next.config.ts` | the `/api/*` proxy, with build-time guards |
 
-### Why the API file is a catch-all
+### Why the API is one function plus a rewrite
 
-`api/[...path].js` matches every path under `/api`, and the function receives the **original**
-URL. Express therefore sees `/api/v1/auth/login` and routes it against its `/api/v1` base path
-exactly as it does locally. A fixed file plus a rewrite would not work: the rewrite replaces
-the URL, so Express would receive the function's own path.
+Vercel's file-system router does not implement Next.js-style catch-all filenames outside a
+framework. `api/[...path].mjs` is read as a single dynamic segment: `/api/posts` reaches the
+function, but `/api/v1/auth/session` is answered with Vercel's own 404 before the function
+runs. The deployment therefore uses `api/index.mjs`, and `vercel.json` rewrites `/api/*` to
+it with the original path captured in `__ams_path`. The entry rebuilds the URL before handing
+the request to Express, so Express sees `/api/v1/auth/login` exactly as it does locally.
+
+`vercel.json` also sets `"framework": null`. Without it, Vercel auto-detects the **Node**
+preset from the `express` dependency, picks `src/app.ts` as a long-running server entrypoint,
+ignores `api/`, and copies `dist/main.js` into a function where it is parsed as CommonJS —
+the `Cannot use import statement outside a module` failure.
 
 ### Why there is no cron on Vercel
 
@@ -222,6 +235,11 @@ and also nobody to notify. If you need clock-driven reminders, run the API on Re
    `https://bwu-web-api.vercel.app`, not `https://bwu-web-api.vercel.app/`. The rewrite
    concatenates `/api/:path*` onto it, and a trailing slash produces `//api/…`, which Vercel
    answers with a redirect.
+
+3. **The API base path is `/api/v1`, in that order.** `https://bwu-web-api.vercel.app/v1/api/`
+   is the reverse and returns `404 NOT_FOUND`. Test with
+   `https://bwu-web-api.vercel.app/api/v1/auth/session`; a working stack answers `401
+   UNAUTHENTICATED`.
 
 ---
 

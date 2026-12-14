@@ -28,11 +28,15 @@ Two Vercel projects, deployed from the **same repository**.
 | Install Command | *leave blank* — supplied by `vercel.json` |
 | Output Directory | *leave blank* |
 
-`apps/api/vercel.json` already contains the build and install commands, declares the
-catch-all function `api/[...path].js`, and points the output directory at `public/`.
-That directory contains only a placeholder `robots.txt`: Vercel's **Other** preset
-requires a non-empty static output directory even when the deployment is functions-only,
-and fails with `STATIC_BUILD_NO_OUT_DIR` if it is missing.
+`apps/api/vercel.json` pins the **Other** preset with `"framework": null`, supplies the
+build and install commands, and rewrites every `/api/*` request to the single function
+`api/index.mjs`, which loads the built bundle. A bracket catch-all (`api/[...path].mjs`)
+does not work outside Next.js: Vercel reads it as one path segment, so deeper routes such
+as `/api/v1/auth/session` are answered with Vercel's own 404 before the function runs.
+
+The `public/` directory contains only a placeholder `robots.txt`: Vercel's **Other**
+preset requires a non-empty static output directory even when the deployment is
+functions-only, and fails with `STATIC_BUILD_NO_OUT_DIR` if it is missing.
 
 ### Environment variables for the API project
 
@@ -72,6 +76,10 @@ OPENAPI_ENABLED=true
 MONITORING_ENABLED=true
 ALLOW_DESTRUCTIVE_SCRIPTS=false
 ```
+
+Add these under **Vercel → Project → Settings → Environment Variables → Production**.
+They are not read from the repository. Adding or changing one does not affect an existing
+deployment, so redeploy afterwards (or use **Deployments → ⋯ → Redeploy**).
 
 The API **refuses to start** in production with the development session secret, a wildcard
 CORS origin, `REDIS_REQUIRED=false`, or `COOKIE_SECURE=false`. Those four are deliberate: they

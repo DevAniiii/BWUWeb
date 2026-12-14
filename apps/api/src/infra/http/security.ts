@@ -45,6 +45,10 @@ export function applySecurityMiddleware(app: Express, options: SecurityMiddlewar
 
   if (env.TRUST_PROXY === "false") {
     app.set("trust proxy", false);
+  } else if (env.TRUST_PROXY === "true") {
+    // Express treats the *string* "true" as an IP address and throws. Accept the
+    // spelling used by the deployment documentation as a boolean.
+    app.set("trust proxy", true);
   } else if (/^\d+$/.test(env.TRUST_PROXY)) {
     app.set("trust proxy", Number.parseInt(env.TRUST_PROXY, 10));
   } else {
